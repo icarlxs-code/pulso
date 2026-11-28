@@ -1,0 +1,102 @@
+/* Tokens do design system (espelho de tokens.ts). Novas telas usam só estas variáveis. */
+:root {
+  --c-bg: #07080c;
+  --c-bg-raised: #0d1017;
+  --c-surface: #141822;
+  --c-surface-2: #1c2130;
+  --c-surface-3: #262c3d;
+  --c-line: rgba(255, 255, 255, 0.09);
+  --c-line-strong: rgba(255, 255, 255, 0.18);
+  --c-text: #f4f6fb;
+  --c-text-2: #aab1c3;
+  --c-text-3: #6d7486;
+  --c-brand: #a855f7;
+  --c-brand-2: #22d3ee;
+  --c-success: #34d399;
+  --c-warning: #fbbf24;
+  --c-danger: #f43f5e;
+  --c-star: #fbbf24;
+  --c-normal: #38bdf8;
+  --c-hard: #f59e0b;
+  --c-extreme: #ef4444;
+
+  --font: 'Outfit Variable', 'Outfit', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --fw-light: 300;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-bold: 700;
+  --fw-black: 800;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.875rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.25rem;
+  --fs-xl: 1.5rem;
+  --fs-xxl: 2rem;
+  --fs-display: 2.75rem;
+  --fs-hero: 4rem;
+  --lh-tight: 1.1;
+  --lh-base: 1.45;
+  --tracking-wide: 0.12em;
+  --tracking-wider: 0.28em;
+  --tracking-widest: 0.42em;
+
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+  --s-14: 56px;
+
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 24px;
+  --r-pill: 999px;
+
+  --touch-min: 48px;
+  --touch-comfy: 56px;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.25);
+  --shadow-2: 0 8px 28px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 18px 60px rgba(0, 0, 0, 0.6);
+  --glow-brand: 0 0 0 1px rgba(168, 85, 247, 0.5), 0 0 28px rgba(168, 85, 247, 0.35);
+  --focus-ring: 0 0 0 3px rgba(34, 211, 238, 0.85);
+
+  --d-fast: 120ms;
+  --d-base: 220ms;
+  --d-slow: 420ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --z-base: 0;
+  --z-hud: 10;
+  --z-overlay: 20;
+  --z-sheet: 30;
+  --z-modal: 40;
+  --z-toast: 50;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --d-fast: 1ms;
+    --d-base: 1ms;
+    --d-slow: 1ms;
+  }
+}
+
+:root.reduce-motion {
+  --d-fast: 1ms;
+  --d-base: 1ms;
+  --d-slow: 1ms;
+}

@@ -1,0 +1,90 @@
+// Catálogo de músicas: metadados, capas, áudio e charts (arquivos estáticos em public/songs).
+// Camada de abstração: trocar a origem (CDN, servidor, pacote offline) não muda o resto do app.
+import { ChartError, parseChart, validateChart, type RawChart } from '../game/engine/chart';
+import type { Chart, Difficulty } from '../game/engine/types';
+import type { ThemeColors } from '../game/render/sprites';
+
+export interface SongMeta {
+  id: string;
+  title: string;
+  artist: string;
+  genre: string;
+  bpm: number;
+  duration: number;
+  offset: number;
+  firstSound: number;
+  description: string;
+  theme: ThemeColors & { name: string };
+  unlockStars: number;
+  tutorial: boolean;
+  cover: string;
+  audio: { file: string; codec: string; bitrateKbps: number; sampleRate: number; channels: number; bytes: number };
+  charts: Record<Difficulty, { file: string; notes: number; version: string }>;
+  license: { status: string; type: string; notes: string };
+  credits: string;
+}
+
+const BASE = `${import.meta.env.BASE_URL}songs/`;
+
+let catalogPromise: Promise<SongMeta[]> | null = null;
+const charts = new Map<string, Promise<Chart>>();
+
+export class CatalogError extends Error {}
+
+export function loadCatalog(force = false): Promise<SongMeta[]> {
+  if (!catalogPromise || force) {
+    catalogPromise = fetch(`${BASE}catalog.json`, { cache: 'no-cache' })
+      .then((r) => {
+        if (!r.ok) throw new CatalogError(`Catálogo indisponível (HTTP ${r.status})`);
+        return r.json();
+      })
+      .then((j: { songs: SongMeta[] }) => j.songs)
+      .catch((e) => {
+        catalogPromise = null;
+        throw e instanceof CatalogError ? e : new CatalogError('Sem conexão para carregar o catálogo');
+      });
+  }
+  return catalogPromise;
+}
+
+export function songFile(song: SongMeta, file: string): string {
+  return `${BASE}${song.id}/${file}`;
+}
+
+export function coverUrl(song: SongMeta): string {
+  return songFile(song, song.cover);
+}
+
+export function loadChart(song: SongMeta, difficulty: Difficulty): Promise<Chart> {
+  const key = `${song.id}/${difficulty}`;
+  let p = charts.get(key);
+  if (!p) {
+    p = fetch(songFile(song, song.charts[difficulty].file))
+      .then((r) => {
+        if (!r.ok) throw new CatalogError(`Chart indisponível (HTTP ${r.status})`);
+        return r.json() as Promise<RawChart>;
+      })
+      .then((raw) => {
+        const chart = parseChart(raw);
+        const errors = validateChart(chart).filter((i) => i.level === 'error');
+        if (errors.length) throw new ChartError(`Chart inválido: ${errors[0].message}`);
+        return chart;
+      })
+      .catch((e) => {
+        charts.delete(key);
+        throw e;
+      });
+    charts.set(key, p);
+  }
+  return p;
+}
+
+export function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Imagem indisponível'));
+    img.src = url;
+  });
+}

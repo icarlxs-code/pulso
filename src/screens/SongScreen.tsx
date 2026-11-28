@@ -1,0 +1,130 @@
+import { useState } from 'react';
+import { back, navigate } from '../app/nav';
+import { useApp } from '../app/store';
+import { coverUrl } from '../data/catalog';
+import { difficultyLock, songLock } from '../data/progression';
+import { DIFFICULTY_RULES } from '../game/engine/rules';
+import { gradeFor } from '../game/engine/scoring';
+import { DIFFICULTIES, type Difficulty } from '../game/engine/types';
+import { formatScore } from '../game/render/Playfield';
+import { Button, DifficultyBadge, EmptyState, MedalBadge, ScreenHeader, Stars } from '../ui/components';
+import { Icon } from '../ui/icons';
+
+function fmtTime(s: number): string {
+  const m = Math.floor(s / 60);
+  return `${m}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+}
+
+/** Detalhe da faixa: capa, dados, dificuldades com recorde e botão jogar. */
+export function SongScreen({ songId }: { songId: string }) {
+  const { catalog, progress, settings } = useApp((s) => s);
+  const song = catalog.find((s) => s.id === songId);
+  const firstOpen = song
+    ? ([...DIFFICULTIES].reverse().find((d) => !difficultyLock(song, d, progress, settings).locked && (progress.records[song.id]?.[d]?.plays ?? 0) > 0) ??
+      'normal')
+    : 'normal';
+  const [diff, setDiff] = useState<Difficulty>(firstOpen);
+  if (!song) {
+    return (
+      <main className="screen">
+        <ScreenHeader title="Música" onBack={() => back()} />
+        <EmptyState icon="music" title="Música indisponível" text="Ela não está mais no catálogo." />
+      </main>
+    );
+  }
+  const sLock = songLock(song, progress, settings);
+  const dLock = difficultyLock(song, diff, progress, settings);
+  const rec = progress.records[song.id]?.[diff];
+  const grade = rec ? gradeFor(rec.bestScore, diff) : null;
+
+  return (
+    <main className="screen" style={{ ['--theme-bg2' as string]: song.theme.bg2 }}>
+      <ScreenHeader title="Música" onBack={() => back()} />
+      <div className="detail__head">
+        <div className="cover" style={{ width: 128, height: 128 }}>
+          <img src={coverUrl(song)} alt={`Capa de ${song.title}`} />
+        </div>
+        <div style={{ minWidth: 0 }}>
+          <h2 className="detail__title">{song.title}</h2>
+          <div className="detail__artist">{song.artist}</div>
+          <div className="detail__facts">
+            <span>{song.genre}</span>
+            <span>{song.bpm} BPM</span>
+            <span>{fmtTime(song.duration)}</span>
+          </div>
+        </div>
+      </div>
+      <p className="prose" style={{ marginTop: 'var(--s-4)' }}>
+        {song.description}
+      </p>
+
+      {sLock.locked ? (
+        <p className="banner" role="status">
+          <Icon name="lock" size={18} /> {sLock.reason}
+        </p>
+      ) : (
+        <>
+          <div className="diff-pick" role="radiogroup" aria-label="Dificuldade">
+            {DIFFICULTIES.map((d) => {
+              const l = difficultyLock(song, d, progress, settings);
+              const r = progress.records[song.id]?.[d];
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  role="radio"
+                  aria-checked={diff === d}
+                  className="diff-opt"
+                  onClick={() => setDiff(d)}
+                  aria-label={`${DIFFICULTY_RULES[d].label}${l.locked ? `, bloqueada: ${l.reason}` : ''}`}
+                >
+                  <DifficultyBadge d={d} small />
+                  {l.locked ? <Icon name="lock" size={18} /> : <Stars value={r?.bestStars ?? 0} size={12} />}
+                  <span className="diff-opt__score">{r ? formatScore(r.bestScore) : '—'}</span>
+                  <span>{song.charts[d].notes} notas</span>
+                </button>
+              );
+            })}
+          </div>
+          <section className="card" style={{ marginTop: 'var(--s-4)' }} aria-label="Seu desempenho">
+            {rec ? (
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--s-3)', flexWrap: 'wrap', alignItems: 'center' }}>
+                <span>
+                  Recorde <strong>{formatScore(rec.bestScore)}</strong> / {formatScore(DIFFICULTY_RULES[diff].displayMax)}
+                </span>
+                <MedalBadge medal={rec.bestMedal} />
+                <span className="prose">
+                  {rec.plays} partida{rec.plays === 1 ? '' : 's'} · precisão {Math.round(rec.bestAccuracy * 100)}%{rec.fullCombo ? ' · sem erros' : ''}
+                </span>
+                {grade?.next && <span className="prose">Próximo: {grade.next.label} em {formatScore(grade.next.score)}</span>}
+              </div>
+            ) : (
+              <span className="prose">Ainda sem partidas nesta dificuldade.</span>
+            )}
+          </section>
+          {dLock.locked && (
+            <p className="banner" role="status" style={{ marginTop: 'var(--s-3)' }}>
+              <Icon name="lock" size={18} /> {dLock.reason}
+            </p>
+          )}
+        </>
+      )}
+
+      <div style={{ flex: 1 }} />
+      <Button
+        block
+        className="btn--hero"
+        icon="play"
+        disabled={sLock.locked || dLock.locked}
+        onClick={() => navigate({ name: 'game', songId: song.id, difficulty: diff, tutorial: song.tutorial && diff === 'normal' })}
+        style={{ marginTop: 'var(--s-6)' }}
+      >
+        Jogar
+      </Button>
+      <p className="license">
+        {song.license.type}. {song.credits}. Áudio {song.audio.codec.toUpperCase()} {song.audio.bitrateKbps} kbps,{' '}
+        {song.audio.sampleRate / 1000} kHz.
+      </p>
+    </main>
+  );
+}

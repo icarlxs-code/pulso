@@ -1,0 +1,367 @@
+// Orquestra uma partida: carrega chart e áudio, liga entrada e renderização ao motor, controla o ciclo
+// de vida (tocar para começar, pausa, retomada com contagem, perda de foco, fim) e entrega o resultado.
+import { coverUrl, loadChart, loadImage, songFile, type SongMeta } from '../data/catalog';
+import { AudioEngine, AudioLoadError } from './audio/AudioEngine';
+import { buildAutoplay, feedAutoplay, type ScheduledInput } from './engine/autoplay';
+import { GameSession, type GameEvent } from './engine/session';
+import type { AttemptStats, Chart, Difficulty, NoteKind } from './engine/types';
+import { InputController } from './input/InputController';
+import { Playfield, stageName } from './render/Playfield';
+
+export type GamePhase = 'loading' | 'ready' | 'countdown' | 'playing' | 'paused' | 'finishing' | 'finished' | 'error';
+
+export interface GameSettings {
+  musicVolume: number;
+  sfxVolume: number;
+  uiVolume: number;
+  offsetMs: number;
+  speed: number;
+  haptics: boolean;
+  reduceMotion: boolean;
+  reduceFlash: boolean;
+  showDeltas: boolean;
+}
+
+export interface GameSetup {
+  song: SongMeta;
+  difficulty: Difficulty;
+  settings: GameSettings;
+  autoplay?: boolean;
+  tutorial?: boolean;
+}
+
+export interface FinishInfo {
+  stats: AttemptStats;
+  chartVersion: string;
+  playedSeconds: number;
+  autoplay: boolean;
+}
+
+export interface GameCallbacks {
+  onPhase(phase: GamePhase): void;
+  onCountdown?(n: number): void;
+  onError?(message: string, retryable: boolean): void;
+  onFinish(info: FinishInfo): void;
+  onHint?(kind: NoteKind | 'curve' | 'holdFlick'): void;
+}
+
+export class GameController {
+  readonly audio: AudioEngine;
+  private renderer: Playfield;
+  private input: InputController;
+  private chart: Chart | null = null;
+  private session: GameSession | null = null;
+  private phase: GamePhase = 'loading';
+  private raf = 0;
+  private autoInputs: ScheduledInput[] = [];
+  private autoIdx = 0;
+  private bands = new Float32Array(4);
+  private countdownTimer = 0;
+  private finishTimer = 0;
+  private ro: ResizeObserver | null = null;
+  private destroyed = false;
+  private hinted = new Set<string>();
+  private abort = new AbortController();
+  private lastSongT = 0;
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    audio: AudioEngine,
+    private setup: GameSetup,
+    private cb: GameCallbacks,
+  ) {
+    this.audio = audio;
+    this.renderer = new Playfield(canvas, setup.song.theme);
+    this.renderer.setSettings({
+      reduceMotion: setup.settings.reduceMotion,
+      reduceFlash: setup.settings.reduceFlash,
+      speed: setup.settings.speed,
+    });
+    this.renderer.showDeltas = setup.settings.showDeltas;
+    this.input = new InputController(canvas, {
+      toSongTime: (ts) => this.audio.eventSongTime(ts),
+      laneXAt: (x, y) => this.renderer.laneXAt(x, y),
+      flickDistance: () => Math.max(22, this.renderer.laneWidth * 0.22),
+      onAnyDown: () => this.handleAnyDown(),
+      haptics: () => this.setup.settings.haptics,
+    });
+  }
+
+  get currentPhase(): GamePhase {
+    return this.phase;
+  }
+
+  private setPhase(p: GamePhase): void {
+    this.phase = p;
+    this.cb.onPhase(p);
+  }
+
+  async load(): Promise<void> {
+    this.setPhase('loading');
+    this.input.attach();
+    this.observeSize();
+    this.loop();
+    try {
+      const { song, difficulty } = this.setup;
+      const [chart] = await Promise.all([
+        loadChart(song, difficulty),
+        document.fonts?.load(`300 20px 'Outfit Variable'`).catch(() => undefined),
+      ]);
+      this.chart = chart;
+      loadImage(coverUrl(song))
+        .then((img) => this.renderer.setCover(img))
+        .catch(() => undefined);
+      // O áudio só pode ser decodificado com o contexto criado; criar o contexto aqui funciona porque o
+      // jogador chegou nesta tela por um toque. Se o navegador exigir, o toque em "começar" retoma.
+      await this.audio.load(songFile(song, song.audio.file), song.firstSound, this.abort.signal);
+      this.audio.userOffsetMs = this.setup.settings.offsetMs;
+      this.audio.setVolumes({
+        music: this.setup.settings.musicVolume,
+        sfx: this.setup.settings.sfxVolume,
+        ui: this.setup.settings.uiVolume,
+      });
+      if (this.destroyed) return;
+      this.setPhase('ready');
+    } catch (e) {
+      if ((e as Error).name === 'AbortError' || this.destroyed) return;
+      const retry = e instanceof AudioLoadError ? e.kind !== 'unsupported' : true;
+      this.setPhase('error');
+      this.cb.onError?.((e as Error).message || 'Falha ao carregar a música', retry);
+    }
+  }
+
+  private observeSize(): void {
+    const el = this.canvas.parentElement ?? this.canvas;
+    const apply = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) this.renderer.resize(r.width, r.height, window.devicePixelRatio || 1);
+      this.input.invalidate();
+    };
+    apply();
+    this.ro = new ResizeObserver(apply);
+    this.ro.observe(el);
+    document.addEventListener('visibilitychange', this.onVisibility);
+    window.addEventListener('blur', this.onBlur);
+    window.addEventListener('pagehide', this.onBlur);
+  }
+
+  private onVisibility = (): void => {
+    if (document.hidden) this.pause();
+  };
+
+  private onBlur = (): void => {
+    // Em desktop, clicar fora da janela também pausa; nos testes automatizados não há foco real.
+    if (!this.setup.autoplay) this.pause();
+  };
+
+  /** Toque na tela durante "tocar para começar": inicia a música. */
+  private handleAnyDown(): boolean {
+    if (this.phase === 'ready') {
+      void this.start();
+      return true;
+    }
+    return this.phase !== 'playing';
+  }
+
+  async start(): Promise<void> {
+    if (!this.chart || this.phase !== 'ready') return;
+    await this.audio.ensure();
+    this.session = new GameSession(this.chart);
+    this.renderer.resetEffects();
+    this.autoInputs = this.setup.autoplay ? buildAutoplay(this.chart) : [];
+    this.autoIdx = 0;
+    this.hinted.clear();
+    this.input.setTarget(this.session);
+    this.input.setEnabled(!this.setup.autoplay);
+    this.audio.onEnded(() => this.onAudioEnded());
+    this.audio.play(0);
+    this.setPhase('playing');
+  }
+
+  pause(): void {
+    if (this.phase === 'countdown') {
+      window.clearInterval(this.countdownTimer);
+      this.setPhase('paused');
+      return;
+    }
+    if (this.phase !== 'playing') return;
+    this.audio.pause();
+    this.session?.suspend();
+    this.input.setEnabled(false);
+    this.setPhase('paused');
+  }
+
+  /** Retoma com contagem 3-2-1 (o jogador recoloca os dedos sem susto). */
+  resume(): void {
+    if (this.phase !== 'paused') return;
+    this.setPhase('countdown');
+    let n = 3;
+    this.cb.onCountdown?.(n);
+    this.audio.playSfx('tick', 'ui');
+    this.countdownTimer = window.setInterval(() => {
+      n -= 1;
+      if (n > 0) {
+        this.cb.onCountdown?.(n);
+        this.audio.playSfx('tick', 'ui');
+        return;
+      }
+      window.clearInterval(this.countdownTimer);
+      this.cb.onCountdown?.(0);
+      this.audio.playSfx('go', 'ui');
+      void this.audio.ensure().then(() => {
+        const t = this.audio.songTime();
+        this.audio.play(t);
+        this.session?.resume(t);
+        this.input.setEnabled(!this.setup.autoplay);
+        this.setPhase('playing');
+      });
+    }, 650);
+  }
+
+  /** Recomeça do zero (volta para "tocar para começar"). */
+  restart(): void {
+    window.clearInterval(this.countdownTimer);
+    window.clearTimeout(this.finishTimer);
+    this.audio.stop();
+    this.session = null;
+    this.renderer.resetEffects();
+    this.input.setEnabled(false);
+    this.setPhase('ready');
+  }
+
+  /** Estatísticas parciais (para registrar tentativa abandonada). */
+  partialStats(): { stats: AttemptStats; chartVersion: string; playedSeconds: number } | null {
+    if (!this.session || !this.chart) return null;
+    return { stats: this.session.stats(), chartVersion: this.chart.version, playedSeconds: Math.max(0, this.lastSongT) };
+  }
+
+  private onAudioEnded(): void {
+    // Se o áudio acabar antes do fim do chart (não deveria), fecha a sessão com o que restou.
+    if (this.session && !this.session.completed) this.session.update(this.session.endTime + 10);
+  }
+
+  private loop = (): void => {
+    if (this.destroyed) return;
+    this.raf = requestAnimationFrame(this.loop);
+    const now = performance.now() / 1000;
+    const s = this.session;
+    let t = 0;
+    if (s && (this.phase === 'playing' || this.phase === 'finishing')) {
+      t = this.audio.isPlaying ? this.audio.songTime() : s.endTime + 1;
+      this.lastSongT = t;
+      if (this.setup.autoplay && this.phase === 'playing') this.autoIdx = feedAutoplay(s, this.autoInputs, this.autoIdx, t);
+      else s.update(t);
+      const ev = s.drainEvents();
+      if (ev.length) this.handleEvents(ev, now);
+      if (this.setup.tutorial) this.tutorialHints(t);
+      if (s.completed && this.phase === 'playing') this.finish();
+    } else if (s && (this.phase === 'paused' || this.phase === 'countdown')) {
+      t = this.audio.songTime();
+    }
+    const hud = s
+      ? {
+          stageLabel: stageName(s.stage, s.completed && s.stage >= s.stageCount),
+          score: s.score,
+          multiplier: s.multiplier,
+          progress: s.tracker.progress(),
+          tone: s.tracker.tone(),
+          intensity: s.tracker.intensity(),
+        }
+      : { stageLabel: 'INTRO', score: 0, multiplier: 1, progress: 0, tone: 'white' as const, intensity: 0 };
+    const mode = this.phase === 'ready' || this.phase === 'loading' || this.phase === 'error'
+      ? 'ready'
+      : this.phase === 'finishing' || this.phase === 'finished'
+        ? 'complete'
+        : this.phase === 'paused' || this.phase === 'countdown'
+          ? 'paused'
+          : 'playing';
+    this.renderer.draw(t, now, s, mode, hud, this.audio.bands(this.bands));
+  };
+
+  private handleEvents(events: GameEvent[], now: number): void {
+    this.renderer.feedback(events, now);
+    for (const e of events) {
+      if (e.type === 'stage' && !e.final) this.audio.playSfx('stage', 'sfx');
+      if (e.type === 'judge' && e.judgment !== 'miss' && e.note.kind === 'stage' && this.setup.settings.haptics) {
+        navigator.vibrate?.(22);
+      }
+    }
+  }
+
+  private tutorialHints(t: number): void {
+    const s = this.session!;
+    const approach = s.chart.approach / this.setup.settings.speed;
+    for (let i = 0; i < s.chart.notes.length; i++) {
+      const n = s.chart.notes[i];
+      if (n.t - t > approach * 0.9) break;
+      if (s.states[i].status !== 'pending') continue;
+      const key = n.kind === 'hold' && n.path.length > 2 ? 'curve' : n.kind === 'hold' && n.endDir ? 'holdFlick' : n.kind;
+      if (!this.hinted.has(key)) {
+        this.hinted.add(key);
+        this.cb.onHint?.(key as NoteKind);
+      }
+    }
+  }
+
+  private finish(): void {
+    this.setPhase('finishing');
+    this.input.setEnabled(false);
+    const s = this.session!;
+    const info: FinishInfo = {
+      stats: s.stats(),
+      chartVersion: this.chart!.version,
+      playedSeconds: this.lastSongT,
+      autoplay: !!this.setup.autoplay,
+    };
+    // tempo da transição "MÚSICA COMPLETA" (a música segue tocando até o fim)
+    this.finishTimer = window.setTimeout(() => {
+      this.setPhase('finished');
+      this.cb.onFinish(info);
+    }, this.setup.settings.reduceMotion ? 900 : 2300);
+  }
+
+  /**
+   * Medição de desempenho (desenvolvimento): desenha `frames` quadros síncronos num trecho denso da música
+   * e retorna o tempo médio e o pior quadro em ms. Não depende de requestAnimationFrame.
+   */
+  benchmark(frames = 240, from = 20): { avgMs: number; worstMs: number; p95Ms: number } {
+    if (!this.chart) return { avgMs: 0, worstMs: 0, p95Ms: 0 };
+    const s = new GameSession(this.chart);
+    const inputs = buildAutoplay(this.chart);
+    let idx = 0;
+    const times: number[] = [];
+    for (let k = 0; k < frames; k++) {
+      const t = from + k / 60;
+      idx = feedAutoplay(s, inputs, idx, t);
+      const ev = s.drainEvents();
+      const t0 = performance.now();
+      this.renderer.feedback(ev, t);
+      this.renderer.draw(t, t, s, 'playing', {
+        stageLabel: stageName(s.stage, false), score: s.score, multiplier: s.multiplier,
+        progress: s.tracker.progress(), tone: s.tracker.tone(), intensity: s.tracker.intensity(),
+      }, this.bands);
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    return {
+      avgMs: times.reduce((a, b) => a + b, 0) / times.length,
+      worstMs: times[times.length - 1],
+      p95Ms: times[Math.floor(times.length * 0.95)],
+    };
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.abort.abort();
+    cancelAnimationFrame(this.raf);
+    window.clearInterval(this.countdownTimer);
+    window.clearTimeout(this.finishTimer);
+    this.input.detach();
+    this.ro?.disconnect();
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('pagehide', this.onBlur);
+    this.audio.onEnded(null);
+    this.audio.stop();
+  }
+}

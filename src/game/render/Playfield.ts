@@ -1,0 +1,891 @@
+// Renderizador do campo de jogo (Canvas 2D). Lê o estado da sessão e desenha; não decide regras.
+// Câmera: projeção de perspectiva de um plano, com a mesma razão distância/janela medida no video_01.
+import { color, field, font, toneColor } from '../../design/tokens';
+import { holdXAt } from '../engine/chart';
+import type { GameEvent, GameSession } from '../engine/session';
+import type { HoldNote, Judgment, Lane, SwipeDir } from '../engine/types';
+import { hexA, mixHex, SpriteBank, type ThemeColors } from './sprites';
+
+export interface RenderSettings {
+  reduceMotion: boolean;
+  reduceFlash: boolean;
+  /** Multiplicador de velocidade escolhido pelo jogador (1 = padrão). */
+  speed: number;
+}
+
+export interface HudState {
+  stageLabel: string;
+  score: number;
+  multiplier: number;
+  progress: number;
+  tone: 'white' | 'green' | 'yellow' | 'purple';
+  intensity: number;
+}
+
+interface Flash {
+  lane: number;
+  t0: number;
+  kind: 'tap' | 'swipe';
+  dir?: SwipeDir;
+  miss: boolean;
+}
+
+interface Particle {
+  alive: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  age: number;
+  size: number;
+  col: string;
+}
+
+type Mode = 'ready' | 'playing' | 'paused' | 'complete';
+
+const LANE_GLOW_MS = 420;
+const FLASH_MS = 360;
+
+export class Playfield {
+  private ctx: CanvasRenderingContext2D;
+  private W = 0;
+  private H = 0;
+  private dpr = 1;
+  private cx = 0;
+  private fieldW = 0;
+  private laneW = 0;
+  private yPad = 0;
+  private yTop = 0;
+  private A = 0;
+  private yH = 0;
+  private readonly Z0 = field.cameraDepth;
+  private uBottom = -1;
+  private sprites: SpriteBank | null = null;
+  private trackLayer: HTMLCanvasElement | null = null;
+  private theme: ThemeColors;
+  private settings: RenderSettings = { reduceMotion: false, reduceFlash: false, speed: 1 };
+  private laneGlowT = [-1e9, -1e9, -1e9];
+  private laneGlowMiss = [false, false, false];
+  private flashes: Flash[] = [];
+  private particles: Particle[] = Array.from({ length: 72 }, () => ({
+    alive: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, age: 0, size: 0, col: '#fff',
+  }));
+  private judge: { j: Judgment; t0: number; delta: number } | null = null;
+  private streakText: { text: string; tone: string; t0: number } | null = null;
+  private stageBanner: { text: string; t0: number } | null = null;
+  private rings: { x: number; y: number; t0: number }[] = [];
+  private flareT0 = -1e9;
+  private holdingLanes = new Set<number>();
+  private bands = new Float32Array(4);
+  private lastNow = 0;
+  private completeT0 = -1;
+  private cover: HTMLImageElement | null = null;
+  private litLevel = 0;
+  private bgCache: { key: string; grad: CanvasGradient } | null = null;
+  showDeltas = false;
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    theme: ThemeColors,
+  ) {
+    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+    if (!ctx) throw new Error('Canvas 2D indisponível');
+    this.ctx = ctx;
+    this.theme = theme;
+  }
+
+  setSettings(s: Partial<RenderSettings>): void {
+    this.settings = { ...this.settings, ...s };
+  }
+
+  setCover(img: HTMLImageElement | null): void {
+    this.cover = img;
+  }
+
+  get approachScale(): number {
+    return this.settings.speed;
+  }
+
+  /** Ajusta ao tamanho do elemento (px CSS) e à densidade de pixels. */
+  resize(w: number, h: number, dpr: number): void {
+    this.W = w;
+    this.H = h;
+    this.dpr = Math.min(dpr, 2);
+    this.canvas.width = Math.round(w * this.dpr);
+    this.canvas.height = Math.round(h * this.dpr);
+    this.fieldW = Math.min(w, h * 0.52);
+    this.cx = w / 2;
+    this.laneW = (this.fieldW * field.trackWidthAtPad) / 3;
+    this.yPad = h * field.padY;
+    this.yTop = h * field.trackTopY;
+    const Z0 = this.Z0;
+    this.A = (this.yPad - this.yTop) / (1 / Z0 - 1 / (Z0 + 1));
+    this.yH = this.yPad - this.A / Z0;
+    this.uBottom = this.uAtY(h + 40);
+    const noteW = this.laneW * field.noteWidth;
+    const noteH = this.y(-field.noteLength / 2) - this.y(field.noteLength / 2);
+    this.sprites = new SpriteBank(noteW, noteH, this.theme, this.dpr);
+    this.trackLayer = null;
+    this.bgCache = null;
+  }
+
+  // ------------------------------------------------------------------ câmera
+
+  private y(u: number): number {
+    return this.yH + this.A / (this.Z0 + u);
+  }
+
+  private scale(u: number): number {
+    return this.Z0 / (this.Z0 + u);
+  }
+
+  private x(u: number, laneX: number): number {
+    return this.cx + (laneX - 1) * this.laneW * this.scale(u);
+  }
+
+  private uAtY(yy: number): number {
+    return this.A / (yy - this.yH) - this.Z0;
+  }
+
+  /** Posição contínua da pista (0..2) sob um ponto da tela (px CSS), com perspectiva. */
+  laneXAt(sx: number, sy: number): number {
+    const yy = Math.max(sy, this.yTop + 4);
+    const u = this.uAtY(yy);
+    return 1 + (sx - this.cx) / (this.laneW * this.scale(u));
+  }
+
+  /** Largura de uma pista na zona de acerto (px CSS), usada para o limiar do swipe. */
+  get laneWidth(): number {
+    return this.laneW;
+  }
+
+  get padY(): number {
+    return this.yPad;
+  }
+
+  // ------------------------------------------------------------------ eventos de jogo
+
+  /** Converte eventos da sessão em efeitos visuais. */
+  feedback(events: GameEvent[], now: number): void {
+    for (const e of events) {
+      switch (e.type) {
+        case 'judge': {
+          const lane = e.note.kind === 'hold' && e.part === 'tail' ? Math.round(holdXAt(e.note, e.note.end)) : e.note.lane;
+          this.judge = { j: e.judgment, t0: now, delta: e.deltaMs };
+          if (e.judgment === 'miss') {
+            this.laneGlowT[lane] = now;
+            this.laneGlowMiss[lane] = true;
+            break;
+          }
+          this.laneGlowT[lane] = now;
+          this.laneGlowMiss[lane] = false;
+          if (e.part !== 'tail') {
+            this.flashes.push({
+              lane,
+              t0: now,
+              kind: e.note.kind === 'swipe' ? 'swipe' : 'tap',
+              dir: e.note.kind === 'swipe' ? e.note.dir : undefined,
+              miss: false,
+            });
+          }
+          if (e.judgment === 'perfectPlus') this.flareT0 = now;
+          this.spawnSparks(lane, e.judgment === 'perfectPlus' ? 10 : 6);
+          if (e.note.kind === 'stage') this.rings.push({ x: this.x(0, lane), y: this.yPad, t0: now });
+          break;
+        }
+        case 'streak':
+          if (e.announce) {
+            this.streakText = {
+              text: `${e.streak} EM SEQUÊNCIA`,
+              tone: toneColor(e.milestone?.tone ?? (e.streak >= 50 ? 'purple' : 'green')),
+              t0: now,
+            };
+          }
+          break;
+        case 'stage':
+          this.stageBanner = { text: stageName(e.index, e.final), t0: now };
+          if (e.final) this.completeT0 = now + 0.35;
+          break;
+        case 'holdStart':
+          this.holdingLanes.add(e.note.lane);
+          break;
+        case 'holdEnd':
+          this.holdingLanes.delete(e.note.lane);
+          break;
+        case 'emptyTap':
+          this.laneGlowT[e.lane] = now - LANE_GLOW_MS * 0.0006;
+          this.laneGlowMiss[e.lane] = false;
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  private spawnSparks(lane: number, n: number): void {
+    if (this.settings.reduceMotion) return;
+    const x0 = this.x(0, lane);
+    for (const p of this.particles) {
+      if (n <= 0) break;
+      if (p.alive) continue;
+      p.alive = true;
+      p.x = x0 + (Math.random() - 0.5) * this.laneW * 0.7;
+      p.y = this.yPad - this.laneW * 0.2;
+      p.vx = (Math.random() - 0.5) * this.laneW * 2.2;
+      p.vy = -this.laneW * (1.2 + Math.random() * 2.2);
+      p.life = 0.35 + Math.random() * 0.3;
+      p.age = 0;
+      p.size = 1.5 + Math.random() * 2.5;
+      p.col = Math.random() < 0.5 ? this.theme.hit : '#ffffff';
+      n--;
+    }
+  }
+
+  resetEffects(): void {
+    this.flashes = [];
+    this.rings = [];
+    this.judge = null;
+    this.streakText = null;
+    this.stageBanner = null;
+    this.completeT0 = -1;
+    this.holdingLanes.clear();
+    this.laneGlowT = [-1e9, -1e9, -1e9];
+    for (const p of this.particles) p.alive = false;
+  }
+
+  // ------------------------------------------------------------------ desenho
+
+  /**
+   * Desenha um quadro. `t` = tempo musical (s); `now` = relógio de parede (s) para animações de interface;
+   * `bands` = energia do áudio para o equalizador.
+   */
+  draw(
+    t: number,
+    now: number,
+    session: GameSession | null,
+    mode: Mode,
+    hud: HudState,
+    bands?: Float32Array,
+  ): void {
+    const ctx = this.ctx;
+    const dt = Math.min(0.05, Math.max(0, now - this.lastNow));
+    this.lastNow = now;
+    if (bands) this.bands.set(bands);
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const lit = Math.min(1, hud.intensity >= 0.5 ? 1 : hud.intensity * 0.6);
+    this.litLevel += (lit - this.litLevel) * Math.min(1, dt * 4);
+    this.drawBackground(t, session, mode);
+    if (!this.trackLayer) this.trackLayer = this.buildTrack();
+    const fade = this.completeT0 > 0 ? Math.max(0, 1 - (now - this.completeT0) / 0.8) : 1;
+    ctx.globalAlpha = fade;
+    ctx.drawImage(this.trackLayer, 0, 0, this.W, this.H);
+    this.drawLaneGlows(now);
+    this.drawRails(t);
+    if (session) {
+      this.drawHolds(t, session);
+      this.drawNotes(t, session, mode);
+    }
+    if (mode === 'ready') this.drawReadyTiles();
+    this.drawFlashes(now);
+    this.drawParticles(dt);
+    ctx.globalAlpha = 1;
+    this.drawRings(now);
+    this.drawStageBanner(now);
+    this.drawJudgment(now);
+    if (mode === 'ready') this.dim(0.45);
+    else this.drawHud(hud, t, session, now);
+    if (this.completeT0 > 0 && now > this.completeT0) this.drawComplete(now - this.completeT0);
+  }
+
+  private bgGradient(): CanvasGradient {
+    const key = `${this.W}x${this.H}-${this.theme.bg}-${Math.round(this.litLevel * 20)}`;
+    if (this.bgCache?.key === key) return this.bgCache.grad;
+    const ctx = this.ctx;
+    const g = ctx.createRadialGradient(this.cx, this.H * 0.12, 0, this.cx, this.H * 0.12, this.H * 1.05);
+    const lit = this.litLevel;
+    g.addColorStop(0, mixHex('#1a1d26', this.theme.bg2, 0.25 + lit * 0.75));
+    g.addColorStop(0.45, mixHex('#0c0e14', this.theme.bg, 0.35 + lit * 0.65));
+    g.addColorStop(1, '#050608');
+    this.bgCache = { key, grad: g };
+    return g;
+  }
+
+  private drawBackground(t: number, session: GameSession | null, mode: Mode): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = this.bgGradient();
+    ctx.fillRect(0, 0, this.W, this.H);
+    // raios girando devagar quando o cenário "acende"
+    if (this.litLevel > 0.05 && !this.settings.reduceMotion) {
+      ctx.save();
+      ctx.translate(this.cx, this.H * 0.12);
+      ctx.rotate(t * 0.05);
+      ctx.globalAlpha = 0.08 * this.litLevel;
+      ctx.fillStyle = this.theme.glow;
+      for (let k = 0; k < 12; k++) {
+        ctx.rotate(Math.PI / 6);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(this.H * 1.2, -this.H * 0.06);
+        ctx.lineTo(this.H * 1.2, this.H * 0.06);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    // pulso na batida (halo atrás do placar)
+    if (session && mode === 'playing' && !this.settings.reduceFlash) {
+      const spb = 60 / session.chart.tempo.bpm;
+      const ph = ((t - session.chart.tempo.offset) / spb) % 1;
+      const k = ph < 0 ? 0 : Math.exp(-ph * 5);
+      const R = this.fieldW * field.scoreRadiusW;
+      const g = ctx.createRadialGradient(this.cx, this.H * field.scoreCenterY, R * 0.9, this.cx, this.H * field.scoreCenterY, R * (1.5 + k * 0.25));
+      g.addColorStop(0, `rgba(255,255,255,${0.32 * k * (0.4 + this.litLevel * 0.6)})`);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, this.W, this.H * 0.4);
+    }
+  }
+
+  /** Camada estática da pista: superfícies, divisões, trilhos e zona de acerto. */
+  private buildTrack(): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = Math.round(this.W * this.dpr);
+    c.height = Math.round(this.H * this.dpr);
+    const ctx = c.getContext('2d')!;
+    ctx.scale(this.dpr, this.dpr);
+    const u0 = this.uBottom;
+    const u1 = 1.02;
+    const yTop = this.y(u1);
+    // sombra externa da pista
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = 30;
+    this.quad(ctx, u0, u1, -0.62, 2.62);
+    ctx.fillStyle = '#20242c';
+    ctx.fill();
+    ctx.restore();
+    // trilhos laterais (bordas elevadas)
+    for (const side of [-1, 1]) {
+      const a = side < 0 ? -0.62 : 2.5;
+      const b = side < 0 ? -0.5 : 2.62;
+      this.quad(ctx, u0, u1, a, b);
+      const g = ctx.createLinearGradient(0, yTop, 0, this.H);
+      g.addColorStop(0, '#5b6270');
+      g.addColorStop(1, '#2b3039');
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+    // três pistas
+    for (let l = 0; l < 3; l++) {
+      this.quad(ctx, u0, u1, l - 0.5, l + 0.5);
+      const g = ctx.createLinearGradient(0, yTop, 0, this.H);
+      g.addColorStop(0, hexA(color.laneLight, 0.94));
+      g.addColorStop(0.55, l === 1 ? color.laneLight : color.laneMid);
+      g.addColorStop(1, color.laneDark);
+      ctx.fillStyle = g;
+      ctx.fill();
+      // reflexo vertical
+      this.quad(ctx, u0, u1, l - 0.08, l + 0.18);
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fill();
+    }
+    // divisões
+    ctx.strokeStyle = 'rgba(40,46,58,0.55)';
+    for (const lx of [0.5, 1.5]) {
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(this.x(u0, lx), this.y(u0));
+      ctx.lineTo(this.x(u1, lx), this.y(u1));
+      ctx.stroke();
+    }
+    // névoa no fim visível (as notas surgem dela)
+    const fog = ctx.createLinearGradient(0, yTop - 2, 0, this.y(0.82));
+    fog.addColorStop(0, 'rgba(10,12,18,0.95)');
+    fog.addColorStop(1, 'rgba(10,12,18,0)');
+    ctx.fillStyle = fog;
+    ctx.fillRect(0, yTop - 4, this.W, this.y(0.82) - yTop + 4);
+    // zona de acerto
+    const L = field.noteLength / 2;
+    this.quad(ctx, -L, L, -0.48, 2.48);
+    ctx.fillStyle = 'rgba(18,22,32,0.72)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = hexA(this.theme.accent, 0.65);
+    ctx.stroke();
+    const lbl = this.sprites!.padLabel;
+    const lw = (this.laneW * 3 * 0.9);
+    const lh = (lbl.height / lbl.width) * lw;
+    ctx.globalAlpha = 0.8;
+    ctx.drawImage(lbl, this.cx - lw / 2, this.yPad - lh / 2, lw, lh);
+    ctx.globalAlpha = 1;
+    return c;
+  }
+
+  /** Quadrilátero em perspectiva entre profundidades u0..u1 e posições de pista a..b. */
+  private quad(ctx: CanvasRenderingContext2D, u0: number, u1: number, a: number, b: number): void {
+    ctx.beginPath();
+    ctx.moveTo(this.x(u0, a), this.y(u0));
+    ctx.lineTo(this.x(u0, b), this.y(u0));
+    ctx.lineTo(this.x(u1, b), this.y(u1));
+    ctx.lineTo(this.x(u1, a), this.y(u1));
+    ctx.closePath();
+  }
+
+  private drawLaneGlows(now: number): void {
+    const ctx = this.ctx;
+    for (let l = 0; l < 3; l++) {
+      const held = this.holdingLanes.has(l);
+      const age = (now - this.laneGlowT[l]) * 1000;
+      let a = held ? 0.85 : age < LANE_GLOW_MS ? 1 - age / LANE_GLOW_MS : 0;
+      if (a <= 0.01) continue;
+      a = Math.pow(a, 1.4) * (this.settings.reduceFlash ? 0.55 : 1);
+      const col = this.laneGlowMiss[l] ? color.judgeMiss : this.theme.hit;
+      // abaixo da zona: forte
+      this.quad(ctx, this.uBottom, 0, l - 0.5, l + 0.5);
+      const g = ctx.createLinearGradient(0, this.yPad, 0, this.H);
+      g.addColorStop(0, hexA(col, 0.95 * a));
+      g.addColorStop(1, hexA(col, 0.75 * a));
+      ctx.fillStyle = g;
+      ctx.fill();
+      // acima da zona: degradê suave
+      this.quad(ctx, 0, 0.9, l - 0.5, l + 0.5);
+      const g2 = ctx.createLinearGradient(0, this.yPad, 0, this.y(0.9));
+      g2.addColorStop(0, hexA(col, 0.55 * a));
+      g2.addColorStop(1, hexA(col, 0));
+      ctx.fillStyle = g2;
+      ctx.fill();
+    }
+  }
+
+  /** Tracinhos dos trilhos laterais que reagem ao áudio (equalizador). */
+  private drawRails(t: number): void {
+    const ctx = this.ctx;
+    const n = 34;
+    const energy = this.settings.reduceMotion ? 0.3 : this.bands[0] * 0.6 + this.bands[1] * 0.4;
+    ctx.fillStyle = hexA('#ffffff', 0.55 + this.litLevel * 0.3);
+    for (let k = 0; k < n; k++) {
+      const u = this.uBottom + ((1 - this.uBottom) * k) / n;
+      const s = this.scale(u);
+      const wobble = this.settings.reduceMotion ? 0.5 : 0.5 + 0.5 * Math.sin(t * 9 + k * 0.7);
+      const len = this.laneW * (0.06 + energy * 0.22 * wobble) * s;
+      const yy = this.y(u);
+      const h = Math.max(1, 2.2 * s);
+      const xl = this.x(u, -0.56);
+      const xr = this.x(u, 2.56);
+      ctx.fillRect(xl - len, yy, len, h);
+      ctx.fillRect(xr, yy, len, h);
+    }
+  }
+
+  private noteU(noteT: number, t: number, approach: number): number {
+    return (noteT - t) / approach;
+  }
+
+  private drawHolds(t: number, s: GameSession): void {
+    const ctx = this.ctx;
+    const approach = s.chart.approach / this.settings.speed;
+    const notes = s.chart.notes;
+    const L = field.noteLength / 2;
+    for (let i = notes.length - 1; i >= 0; i--) {
+      const n = notes[i];
+      if (n.kind !== 'hold') continue;
+      const st = s.states[i];
+      const uHead = this.noteU(n.t, t, approach);
+      const uTail = this.noteU(n.end, t, approach);
+      if (uHead > 1.1 || uTail < this.uBottom) continue;
+      const active = st.status === 'holding';
+      const broken = st.status === 'broken' || st.status === 'missed';
+      if (st.status === 'done' && uTail < -L) continue;
+      const from = active ? 0 : uHead;
+      const to = Math.min(uTail, 1.1);
+      if (to <= from) continue;
+      // amostras do caminho
+      const steps = Math.max(6, Math.ceil((to - from) / 0.03));
+      const left: number[] = [];
+      const right: number[] = [];
+      for (let k = 0; k <= steps; k++) {
+        const u = from + ((to - from) * k) / steps;
+        const tt = t + u * approach;
+        const lx = holdXAt(n, tt);
+        const hw = 0.5 * field.noteWidth * 0.92;
+        left.push(this.x(u, lx - hw), this.y(u));
+        right.push(this.x(u, lx + hw), this.y(u));
+      }
+      ctx.beginPath();
+      ctx.moveTo(left[0], left[1]);
+      for (let k = 2; k < left.length; k += 2) ctx.lineTo(left[k], left[k + 1]);
+      for (let k = right.length - 2; k >= 0; k -= 2) ctx.lineTo(right[k], right[k + 1]);
+      ctx.closePath();
+      ctx.fillStyle = active ? '#f5f7fb' : broken ? 'rgba(20,23,29,0.45)' : 'rgba(14,16,21,0.94)';
+      ctx.fill();
+      // linha central
+      ctx.beginPath();
+      for (let k = 0; k <= steps; k++) {
+        const u = from + ((to - from) * k) / steps;
+        const lx = holdXAt(n, t + u * approach);
+        const px = this.x(u, lx);
+        const py = this.y(u);
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      if (!active && !broken) {
+        ctx.strokeStyle = hexA(this.theme.glow, 0.45);
+        ctx.lineWidth = this.laneW * 0.09;
+        ctx.stroke();
+      }
+      ctx.strokeStyle = active ? '#0b0d12' : broken ? 'rgba(255,255,255,0.25)' : this.theme.bar;
+      ctx.lineWidth = this.laneW * 0.035;
+      ctx.stroke();
+      // seta no fim (hold com swipe)
+      if (n.endDir && uTail <= 1.05) {
+        const lx = holdXAt(n, n.end);
+        this.drawSprite(this.sprites!.arrow(n.endDir, active), uTail, lx, 0.78);
+      }
+      // cabeça
+      const headU = active ? 0 : uHead;
+      const headX = active ? holdXAt(n, t) : n.lane;
+      if (!broken || uHead > -L) {
+        if (active) {
+          ctx.beginPath();
+          ctx.arc(this.x(0, headX), this.yPad, this.laneW * 0.07, 0, Math.PI * 2);
+          ctx.fillStyle = '#0b0d12';
+          ctx.fill();
+        } else if (st.status === 'pending') {
+          this.drawNoteSprite('holdHead', headU, headX, 1);
+        }
+      }
+    }
+  }
+
+  private drawNotes(t: number, s: GameSession, mode: Mode): void {
+    const approach = s.chart.approach / this.settings.speed;
+    const notes = s.chart.notes;
+    const L = field.noteLength / 2;
+    // de trás para frente (as mais distantes primeiro)
+    let last = notes.length - 1;
+    while (last >= 0 && this.noteU(notes[last].t, t, approach) > 1.15) last--;
+    for (let i = last; i >= 0; i--) {
+      const n = notes[i];
+      if (n.kind === 'hold') continue;
+      const u = this.noteU(n.t, t, approach);
+      if (u < this.uBottom - L) break;
+      const st = s.states[i];
+      if (st.status === 'hit') continue;
+      const alpha = u > 0.85 ? Math.max(0, 1 - (u - 0.85) / 0.25) : 1;
+      if (st.status === 'missed') {
+        this.drawNoteSprite('ghost', u, n.lane, alpha * 0.8);
+        continue;
+      }
+      if (n.kind === 'stage') this.drawNoteSprite('stage', u, n.lane, alpha);
+      else if (n.kind === 'swipe') {
+        this.drawNoteSprite('swipe', u, n.lane, alpha);
+        this.drawSprite(this.sprites!.arrow(n.dir), u, n.lane, alpha);
+      } else this.drawNoteSprite('tap', u, n.lane, alpha);
+    }
+    void mode;
+  }
+
+  private drawNoteSprite(v: Parameters<SpriteBank['note']>[0], u: number, laneX: number, alpha: number): void {
+    this.drawSprite(this.sprites!.note(v), u, laneX, alpha);
+  }
+
+  /**
+   * Desenha um sprite centrado na profundidade u, inclinado segundo a pista (perspectiva aproximada por
+   * transformação afim: escala + cisalhamento).
+   */
+  private drawSprite(img: HTMLCanvasElement, u: number, laneX: number, alpha: number, grow = 1): void {
+    if (alpha <= 0.01) return;
+    const sp = this.sprites!;
+    const ctx = this.ctx;
+    const L = field.noteLength / 2;
+    const yF = this.y(u - L);
+    const yB = this.y(u + L);
+    const xF = this.x(u - L, laneX);
+    const xB = this.x(u + L, laneX);
+    const hScreen = yF - yB;
+    // Matriz em px de dispositivo: largura pela escala da perspectiva no centro (a), altura pela
+    // projeção real da nota (d) e cisalhamento (c) para seguir a inclinação da pista.
+    const a = this.scale(u) * grow;
+    const d = ((hScreen * this.dpr) / sp.h) * grow;
+    const c = ((xF - xB) / hScreen) * d;
+    const prev = ctx.globalAlpha;
+    ctx.globalAlpha = prev * alpha;
+    ctx.setTransform(a, 0, c, d, ((xF + xB) / 2) * this.dpr, ((yF + yB) / 2) * this.dpr);
+    ctx.drawImage(img, -img.width / 2, -img.height / 2);
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.globalAlpha = prev;
+  }
+
+  private drawReadyTiles(): void {
+    this.drawNoteSprite('tap', 0, 0, 1);
+    this.drawNoteSprite('tap', 0, 2, 1);
+  }
+
+  private drawFlashes(now: number): void {
+    this.flashes = this.flashes.filter((f) => (now - f.t0) * 1000 < FLASH_MS);
+    for (const f of this.flashes) {
+      const k = 1 - ((now - f.t0) * 1000) / FLASH_MS;
+      const a = Math.pow(k, 1.6);
+      const grow = 1 + (1 - k) * 0.06;
+      const variant = f.kind === 'swipe' ? 'hitSwipe' : 'hitTap';
+      this.ctx.save();
+      this.drawSpriteScaled(this.sprites!.note(variant), 0, f.lane, a, grow);
+      if (f.kind === 'swipe' && f.dir) {
+        this.drawSpriteScaled(this.sprites!.arrow(f.dir, true), 0, f.lane, a, 1);
+        if (!this.settings.reduceMotion) {
+          // seta "fantasma" voando na direção do gesto
+          const ang = ({ right: 0, upRight: 45, up: 90, upLeft: 135, left: 180, downLeft: 225, down: 270, downRight: 315 } as const)[f.dir];
+          const d = (1 - k) * 0.9;
+          const du = Math.sin((ang * Math.PI) / 180) * d * 0.6;
+          const dl = Math.cos((ang * Math.PI) / 180) * d;
+          this.drawSprite(this.sprites!.arrow(f.dir, true), du, f.lane + dl, a * 0.5);
+        }
+      }
+      this.ctx.restore();
+    }
+  }
+
+  private drawSpriteScaled(img: HTMLCanvasElement, u: number, laneX: number, alpha: number, k: number): void {
+    this.drawSprite(img, u, laneX, alpha, k);
+  }
+
+  private drawParticles(dt: number): void {
+    const ctx = this.ctx;
+    for (const p of this.particles) {
+      if (!p.alive) continue;
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.alive = false;
+        continue;
+      }
+      p.vy += this.laneW * 5 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      ctx.globalAlpha = 1 - p.age / p.life;
+      ctx.fillStyle = p.col;
+      ctx.fillRect(p.x, p.y, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private drawRings(now: number): void {
+    const ctx = this.ctx;
+    this.rings = this.rings.filter((r) => now - r.t0 < 1);
+    for (const r of this.rings) {
+      const k = (now - r.t0) / 1;
+      const R = this.laneW * (0.35 + k * 1.5);
+      ctx.globalAlpha = (1 - k) * (this.settings.reduceFlash ? 0.5 : 0.95);
+      const g = ctx.createRadialGradient(r.x, r.y, R * 0.2, r.x, r.y, R);
+      g.addColorStop(0, 'rgba(255,255,255,0.05)');
+      g.addColorStop(0.8, 'rgba(255,255,255,0.35)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, R, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      for (const f of [1, 0.72, 0.5]) {
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, R * f, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private drawStageBanner(now: number): void {
+    const b = this.stageBanner;
+    if (!b) return;
+    const age = now - b.t0;
+    if (age > 1.6) {
+      this.stageBanner = null;
+      return;
+    }
+    const ctx = this.ctx;
+    const k = age / 1.6;
+    const yy = this.y(0.18 + k * 0.3);
+    const a = age < 0.25 ? age / 0.25 : 1 - Math.max(0, (age - 0.9) / 0.7);
+    const w = this.x(0.3, 2.62) - this.x(0.3, -0.62);
+    ctx.globalAlpha = a * 0.85;
+    ctx.fillStyle = 'rgba(10,12,18,0.78)';
+    ctx.fillRect(this.cx - w / 2, yy - this.laneW * 0.11, w, this.laneW * 0.22);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `${font.weight.medium} ${Math.round(this.laneW * 0.13)}px ${font.family}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(spaced(b.text), this.cx, yy + 1);
+    ctx.globalAlpha = 1;
+  }
+
+  private drawJudgment(now: number): void {
+    const ctx = this.ctx;
+    const yJ = this.H * field.judgeTextY;
+    // clarão horizontal
+    const fa = (now - this.flareT0) / 0.22;
+    if (fa < 1 && !this.settings.reduceFlash) {
+      const a = 1 - fa;
+      const g = ctx.createLinearGradient(0, 0, this.W, 0);
+      g.addColorStop(0, hexA(this.theme.hit, 0));
+      g.addColorStop(0.15, hexA(this.theme.hit, 0.8 * a));
+      g.addColorStop(0.5, hexA('#ffffff', 0.25 * a));
+      g.addColorStop(0.85, hexA(this.theme.hit, 0.8 * a));
+      g.addColorStop(1, hexA(this.theme.hit, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(0, yJ - 1.5, this.W, 3);
+    }
+    if (this.judge) {
+      const age = now - this.judge.t0;
+      const img = this.sprites!.judgeText(this.judge.j);
+      const pop = this.settings.reduceMotion ? 1 : 1 + 0.18 * Math.exp(-age * 14);
+      const fade = this.judge.j === 'miss' ? Math.max(0, 1 - age / 0.9) : Math.max(0.55, 1 - age / 2.4);
+      // largura alvo: ~50% da largura do campo, como nas referências
+      const k = (this.fieldW * 0.62) / (img.width / this.dpr);
+      const w = (img.width / this.dpr) * pop * k;
+      const h = (img.height / this.dpr) * pop * k;
+      ctx.globalAlpha = fade;
+      ctx.drawImage(img, this.cx - w / 2, yJ - h / 2, w, h);
+      if (this.showDeltas && this.judge.j !== 'perfectPlus' && this.judge.j !== 'miss') {
+        ctx.font = `${font.weight.medium} ${Math.round(this.laneW * 0.1)}px ${font.family}`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = this.judge.delta < 0 ? '#93c5fd' : '#fda4af';
+        ctx.fillText(this.judge.delta < 0 ? 'ADIANTADO' : 'ATRASADO', this.cx, yJ + h * 0.55);
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (this.streakText) {
+      const age = now - this.streakText.t0;
+      if (age > 1.4) this.streakText = null;
+      else {
+        const a = age < 0.1 ? age / 0.1 : Math.max(0, 1 - (age - 0.8) / 0.6);
+        ctx.globalAlpha = a;
+        ctx.font = `${font.weight.bold} ${Math.round(this.laneW * 0.13)}px ${font.family}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = this.streakText.tone;
+        ctx.fillText(this.streakText.text, this.cx, yJ + this.laneW * 0.32);
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+
+  private dim(a: number): void {
+    this.ctx.fillStyle = `rgba(5,6,9,${a})`;
+    this.ctx.fillRect(0, 0, this.W, this.H);
+  }
+
+  private drawHud(h: HudState, t: number, s: GameSession | null, now: number): void {
+    const ctx = this.ctx;
+    const cx = this.cx;
+    const cy = this.H * field.scoreCenterY;
+    const R = this.fieldW * field.scoreRadiusW;
+    // visualizador lateral
+    const e = this.bands[1] * 0.6 + this.bands[2] * 0.4;
+    ctx.fillStyle = hexA('#ffffff', 0.5);
+    for (let k = 0; k < 22; k++) {
+      const hh = 2 + (this.settings.reduceMotion ? 2 : (e * 10 + 2) * (0.5 + 0.5 * Math.sin(t * 13 + k * 1.7)));
+      const xl = cx - R - 10 - k * 6;
+      const xr = cx + R + 10 + k * 6;
+      if (xl > 0) ctx.fillRect(xl, cy - hh / 2, 2, hh);
+      if (xr < this.W) ctx.fillRect(xr, cy - hh / 2, 2, hh);
+    }
+    // aro
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    const ring = ctx.createLinearGradient(cx, cy - R, cx, cy + R);
+    ring.addColorStop(0, mixHex('#9aa3b3', this.theme.accent, 0.5));
+    ring.addColorStop(1, mixHex('#4b5260', this.theme.accent, 0.35));
+    ctx.fillStyle = ring;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.9, 0, Math.PI * 2);
+    ctx.fillStyle = '#0b0d12';
+    ctx.fill();
+    // arco do multiplicador: de 163° a 17° (coordenadas de tela), passando por baixo, 146° no total
+    ctx.lineCap = 'round';
+    ctx.lineWidth = R * 0.07;
+    const start = Math.PI - (17 * Math.PI) / 180;
+    const total = Math.PI * (146 / 180);
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.76, start, start - total, true);
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.stroke();
+    if (h.progress > 0.001) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 0.76, start, start - total * Math.min(1, h.progress), true);
+      ctx.strokeStyle = toneColor(h.tone);
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+    // textos
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = hexA(this.theme.hit, 0.95);
+    ctx.font = `${font.weight.medium} ${Math.round(R * 0.11)}px ${font.family}`;
+    ctx.fillText(spaced(h.stageLabel), cx, cy - R * 0.42);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `${font.weight.light} ${Math.round(R * 0.28)}px ${font.family}`;
+    ctx.fillText(formatScore(h.score), cx, cy - R * 0.06);
+    ctx.fillStyle = toneColor(h.tone);
+    ctx.font = `${font.weight.regular} ${Math.round(R * 0.2)}px ${font.family}`;
+    ctx.fillText(`×${h.multiplier}`, cx, cy + R * 0.36);
+    void s;
+    void now;
+  }
+
+  private drawComplete(age: number): void {
+    const ctx = this.ctx;
+    const k = Math.min(1, age / 1.2);
+    ctx.fillStyle = `rgba(8,10,15,${0.85 * k})`;
+    ctx.fillRect(0, 0, this.W, this.H);
+    const cy = this.H * 0.42;
+    ctx.strokeStyle = hexA(this.theme.glow, 0.35 * k);
+    ctx.lineWidth = 1.5;
+    for (let r = 1; r < 9; r++) {
+      const R = this.fieldW * 0.09 * r * (0.85 + 0.15 * k) + (this.settings.reduceMotion ? 0 : age * 18);
+      ctx.beginPath();
+      ctx.arc(this.cx, cy, R, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const R = this.fieldW * 0.2 * (0.6 + 0.4 * k);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(this.cx, cy, R, 0, Math.PI * 2);
+    ctx.clip();
+    if (this.cover?.complete) ctx.drawImage(this.cover, this.cx - R, cy - R, R * 2, R * 2);
+    else {
+      ctx.fillStyle = this.theme.bg2;
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.globalAlpha = k;
+    ctx.fillStyle = 'rgba(10,12,18,0.8)';
+    ctx.fillRect(0, cy - 16, this.W, 32);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `${font.weight.medium} 15px ${font.family}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(spaced('MÚSICA COMPLETA'), this.cx, cy + 1);
+    ctx.globalAlpha = 1;
+  }
+}
+
+export function stageName(index: number, final: boolean): string {
+  if (final) return 'MÚSICA COMPLETA';
+  if (index <= 0) return 'INTRO';
+  if (index >= 4) return 'FASE FINAL';
+  return `FASE ${index + 1}`;
+}
+
+/** Espaçamento largo entre letras, como nos títulos das referências. */
+export function spaced(text: string): string {
+  return text.split('').join(' ');
+}
+
+export function formatScore(n: number): string {
+  return Math.floor(n).toLocaleString('pt-BR');
+}
+
+export type { Lane, HoldNote };
