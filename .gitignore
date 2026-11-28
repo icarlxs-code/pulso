@@ -1,0 +1,8 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+tools/music/__pycache__/
+tools/music/out/
+*.log
+.DS_Store
