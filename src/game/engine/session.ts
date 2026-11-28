@@ -13,7 +13,7 @@ import {
   computeWindows,
 } from './rules';
 import type { DifficultyRules, MissPenalty, StreakMilestone, Windows } from './rules';
-import { StreakTracker, computeRawMax, displayScore, totalUnits } from './scoring';
+import { StreakTracker, computeScoreScale, displayScore, totalUnits } from './scoring';
 import type { AttemptStats, Chart, HoldNote, Judgment, Lane, Note } from './types';
 import { JUDGMENTS } from './types';
 
@@ -89,6 +89,7 @@ export class GameSession {
   readonly windows: { tap: Windows; flick: Windows };
   readonly tracker: StreakTracker;
   readonly rawMax: number;
+  readonly stageBonus: number;
   readonly totalUnits: number;
   readonly states: NoteState[];
   readonly endTime: number;
@@ -119,7 +120,9 @@ export class GameSession {
     this.windows = computeWindows(chart.tempo.bpm, chart.difficulty);
     const penalty = opts.missPenalty ?? DEFAULT_MISS_PENALTY;
     this.tracker = new StreakTracker(this.rules.milestones, penalty);
-    this.rawMax = computeRawMax(chart, penalty);
+    const scale = computeScoreScale(chart, penalty);
+    this.rawMax = scale.rawMax;
+    this.stageBonus = scale.stageBonus;
     this.totalUnits = totalUnits(chart);
     this.counts = Object.fromEntries(JUDGMENTS.map((j) => [j, 0])) as Record<Judgment, number>;
     this.states = chart.notes.map((n) => ({
@@ -188,7 +191,7 @@ export class GameSession {
   private judge(note: Note, part: JudgePart, j: Judgment, deltaMs: number, t: number): void {
     const change = this.tracker.apply(j);
     let points = JUDGMENT_POINTS[j] * change.multiplierBefore;
-    if (note.kind === 'stage' && j !== 'miss') points += this.rules.stageBonusRaw;
+    if (note.kind === 'stage' && j !== 'miss') points += this.stageBonus;
     this.raw += points;
     this.counts[j] += 1;
     this.judgedUnits += 1;
@@ -230,7 +233,7 @@ export class GameSession {
         index: note.stage,
         final: note.stage >= this.stageCount,
         t,
-        bonus: j === 'miss' ? 0 : this.rules.stageBonusRaw,
+        bonus: j === 'miss' ? 0 : this.stageBonus,
       });
     }
   }

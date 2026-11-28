@@ -5,6 +5,7 @@ import {
   HOLD_TICK_POINTS,
   JUDGMENT_POINTS,
   MEDALS,
+  STAGE_BONUS_FRACTION,
   STREAK_EFFECT,
   isStreakAnnouncement,
 } from './rules';
@@ -110,11 +111,19 @@ interface SimEvent {
   kind: 'note' | 'tick' | 'stage';
 }
 
+export interface ScoreScale {
+  /** Pontos brutos de uma partida perfeita (denominador da normalização). */
+  rawMax: number;
+  /** Bônus bruto de cada nota de fase acertada. */
+  stageBonus: number;
+}
+
 /**
- * Pontuação bruta de uma partida perfeita (tudo PERFEITO+, todos os holds até o fim), na mesma ordem de
- * eventos que a sessão usa. É o denominador da normalização: perfeição = pontuação máxima exibida.
+ * Escala de pontuação: simula a partida perfeita (tudo PERFEITO+, holds até o fim) na mesma ordem de
+ * eventos da sessão e calcula o bônus de fase para que cada nota de fase valha STAGE_BONUS_FRACTION do
+ * máximo. Perfeição = pontuação máxima exibida.
  */
-export function computeRawMax(chart: Chart, penalty: MissPenalty = 'reset'): number {
+export function computeScoreScale(chart: Chart, penalty: MissPenalty = 'reset'): ScoreScale {
   const rules = DIFFICULTY_RULES[chart.difficulty];
   const events: SimEvent[] = [];
   for (const n of chart.notes) {
@@ -129,6 +138,7 @@ export function computeRawMax(chart: Chart, penalty: MissPenalty = 'reset'): num
   events.sort((a, b) => a.t - b.t || a.order - b.order);
   const tracker = new StreakTracker(rules.milestones, penalty);
   let raw = 0;
+  let stages = 0;
   for (const e of events) {
     if (e.kind === 'tick') {
       raw += HOLD_TICK_POINTS * tracker.multiplier;
@@ -136,9 +146,16 @@ export function computeRawMax(chart: Chart, penalty: MissPenalty = 'reset'): num
     }
     const ch = tracker.apply('perfectPlus');
     raw += JUDGMENT_POINTS.perfectPlus * ch.multiplierBefore;
-    if (e.kind === 'stage') raw += rules.stageBonusRaw;
+    if (e.kind === 'stage') stages++;
   }
-  return raw;
+  const f = STAGE_BONUS_FRACTION;
+  const stageBonus = stages > 0 ? (f * raw) / (1 - f * stages) : 0;
+  return { rawMax: raw + stages * stageBonus, stageBonus };
+}
+
+/** Pontuação bruta de uma partida perfeita. */
+export function computeRawMax(chart: Chart, penalty: MissPenalty = 'reset'): number {
+  return computeScoreScale(chart, penalty).rawMax;
 }
 
 /** Converte pontos brutos na pontuação exibida (inteira, limitada ao máximo da dificuldade). */

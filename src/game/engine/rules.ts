@@ -24,8 +24,6 @@ export interface DifficultyRules {
   milestones: StreakMilestone[];
   /** Frações da pontuação máxima para ★1..★5. [APK] */
   starFractions: [number, number, number, number, number];
-  /** Bônus bruto de cada nota de fase. [APK: 1000 no Extremo] */
-  stageBonusRaw: number;
 }
 
 const GREEN = 'green' as const;
@@ -44,7 +42,6 @@ export const DIFFICULTY_RULES: Record<Difficulty, DifficultyRules> = {
       { streak: 50, multiplier: 3, intensity: 1, tone: PURPLE, full: true },
     ],
     starFractions: [0, 0.2, 0.35, 0.7, 0.95],
-    stageBonusRaw: 2000,
   },
   hard: {
     label: 'Difícil',
@@ -57,7 +54,6 @@ export const DIFFICULTY_RULES: Record<Difficulty, DifficultyRules> = {
       { streak: 100, multiplier: 4, intensity: 1, tone: PURPLE, full: true },
     ],
     starFractions: [0, 0.2, 0.5, 0.8, 0.95],
-    stageBonusRaw: 1500,
   },
   extreme: {
     label: 'Extremo',
@@ -71,7 +67,6 @@ export const DIFFICULTY_RULES: Record<Difficulty, DifficultyRules> = {
       { streak: 200, multiplier: 5, intensity: 1, tone: PURPLE, full: true },
     ],
     starFractions: [0, 0.2, 0.5, 0.8, 0.95],
-    stageBonusRaw: 1000,
   },
 };
 
@@ -108,6 +103,12 @@ export const STREAK_EFFECT: Record<Judgment, 'inc' | 'keep' | 'break'> = {
  */
 export type MissPenalty = 'dropLevel' | 'reset';
 export const DEFAULT_MISS_PENALTY: MissPenalty = 'dropLevel';
+
+/**
+ * Bônus de cada nota de fase como fração da pontuação máxima exibida. Medido no video_01: +1.195 e +1.163
+ * em 100.000 (~1,2%). O APK tem bônus fixo por fase; aqui a fração mantém o mesmo peso em qualquer chart.
+ */
+export const STAGE_BONUS_FRACTION = 0.012;
 
 /** Pontos brutos por batida intermediária de hold mantido. [APK: 50] */
 export const HOLD_TICK_POINTS = 50;

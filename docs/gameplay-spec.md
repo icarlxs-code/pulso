@@ -1,0 +1,87 @@
+# Especificação de gameplay do Pulso
+
+Valores **efetivamente usados no código** (`src/game/engine/rules.ts`). Origem de cada um:
+**[APK]** configuração do app de referência, **[V]** medido nos vídeos, **[D]** decisão do Pulso.
+
+## Campo
+
+- 3 pistas em perspectiva; a câmera tem razão distância/janela de 3,4 [V].
+- Velocidade relativa ao BPM: a pista mostra N batidas [APK: padrão 2,0].
+  Normal 2,8 · Difícil 2,4 · Extremo 2,0 batidas visíveis [D]. O jogador ajusta de 0,7× a 1,6× (só visual).
+- Zona de acerto em 71,7% da altura; texto de julgamento em 31% [V].
+
+## Tipos de nota
+
+| Tipo | Gesto | Unidades de pontuação |
+|---|---|---|
+| Toque | tocar | 1 |
+| Swipe (8 direções) | deslizar na direção (60° de tolerância nas retas, 45° nas diagonais [APK]) | 1 |
+| Hold | segurar do início ao fim | 2 (cabeça + fim) + batidas intermediárias |
+| Hold curvo | segurar acompanhando o caminho (tolerância de 0,9 pista; 150 ms fora quebra) [D] | idem |
+| Hold com swipe final | segurar e deslizar no fim | idem; soltar sem deslizar perto do fim = ÓTIMO [D] |
+| Nota de fase | tocar; avança a fase (INTRO → FASE 2 → 3 → 4 → FINAL → MÚSICA COMPLETA) [V] | 1 + bônus |
+
+Um toque perto da divisa (até 0,85 pista) pode pegar a nota da pista vizinha [APK: `SingleTouchCouldClaimAdjacentInteraction`].
+
+## Julgamento
+
+Janelas = fração da área-alvo, convertida em ms pelo BPM [APK], com limites [D]:
+
+| Categoria | Fração (toque) | Fração (swipe) | Limites toque (ms) | Pontos brutos [APK] |
+|---|---|---|---|---|
+| PERFEITO+ | 0,2 | 0,6 | 32–60 | 250 |
+| PERFEITO | 0,3 | 1,0 | 50–90 | 200 |
+| ÓTIMO | 1,0 | 1,6 | 110–250 | 100 |
+| BOM | 1,45 | 2,0 | 150–320 | 0 |
+| ERROU | nota passou sem ação, swipe na direção errada, hold solto cedo | | | 0 |
+
+Área-alvo = 0,21 × janela visível [V]. Exemplo: 125 BPM no Extremo → PERFEITO+ ±40 ms, PERFEITO ±60 ms,
+ÓTIMO ±202 ms. As janelas não mudam com a velocidade escolhida pelo jogador.
+
+## Sequência e multiplicador [APK]
+
+| Dificuldade | Marcos |
+|---|---|
+| Normal | 10 → ×2, 25 → ×3, 50 = barra cheia |
+| Difícil | 10 → ×2, 25 → ×3, 50 → ×4, 100 = cheia |
+| Extremo | 10 → ×2, 25 → ×3, 50 → ×4, 100 → ×5, 200 = cheia |
+
+- O acerto usa o multiplicador **de antes** dele (o 10º acerto ainda vale ×1) [V].
+- Só PERFEITO+ e PERFEITO aumentam a sequência [APK]; ÓTIMO e BOM mantêm.
+- Erro: volta ao marco anterior (`dropLevel`, padrão) [APK, nomes] ou zera (`reset`, configurável).
+- O cenário "acende" quando a intensidade do marco chega a 0,5 [APK + V].
+
+## Pontuação
+
+- Bruto = pontos da categoria × multiplicador + 50 × multiplicador por batida de hold mantida [APK].
+- Cada nota de fase acertada soma um bônus de **1,2% da pontuação máxima** [V: +1.195 / 100.000].
+- Exibido = bruto ÷ bruto da partida perfeita × máximo da dificuldade. Partida perfeita = máximo exato.
+- Máximo exibido: **Normal 50.000 · Difícil 75.000 · Extremo 100.000** (proporção 1 : 1,5 : 2 [APK], escala dos vídeos [V]).
+
+## Graus [APK]
+
+| Grau | Normal | Difícil / Extremo |
+|---|---|---|
+| ★1 | concluir | concluir |
+| ★2 | 20% | 20% |
+| ★3 | 35% | 50% |
+| ★4 | 70% | 80% |
+| ★5 | 95% | 95% |
+| Selo Ouro | 97% | 97% |
+| Selo Platina | 98% | 98% |
+| Selo Diamante | 99% | 99% |
+
+## Progressão [D]
+
+- Músicas liberadas por estrelas totais (Maré Alta 3★, Brasa 8★). Difícil exige 3★ no Normal; Extremo, 3★ no Difícil.
+- XP por partida concluída: (25 + 45 × precisão) × fator da dificuldade (1 / 1,4 / 1,9) + 40 por estrela nova
+  + 30 na primeira vez. Nível n → n+1 custa 120 + 80 × (n − 1) XP.
+- 11 conquistas (`src/data/progression.ts`). Tentativas abandonadas entram no histórico, sem recorde.
+
+## Pausa e ciclo de vida
+
+- Pausa: o áudio para e o tempo musical congela; holds em andamento ficam suspensos.
+- Retomada: contagem 3-2-1 e depois 0,45 s para recolocar o dedo num hold suspenso.
+- Pausa automática ao trocar de app, bloquear a tela ou a janela perder o foco.
+- Sair no meio pede confirmação e registra a tentativa como abandonada.
+- Sem "falha" no meio da música: ela sempre vai até o fim [D].

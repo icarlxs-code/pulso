@@ -38,3 +38,15 @@ depende do usuário. Nada aqui foi apresentado como comportamento do jogo origin
   mantive o disco escuro por legibilidade.
 - Cor do acerto: verde (01, imagem 2) × magenta (02, 03). Conclusão: varia por música. No Pulso cada tema define a sua.
 - Julgamento fino (01) × negrito (02, 03). Os vídeos 02/03 parecem versão mais nova; usei negrito.
+
+## Atualização após a análise do APK (28/11/2026)
+
+| # | Situação |
+|---|---|
+| 2 | **Resolvido em parte**: as janelas do original são frações da área-alvo (0,2 / 0,3 / 1,0) [APK]. O Pulso usa essas frações com limites em ms (`docs/gameplay-spec.md`). |
+| 3 | **Resolvido**: 250 / 200 / 100 / 0 pontos [APK]. |
+| 1 | Continua aberto no visual (nenhum erro nos vídeos). Regra: o original reduz a sequência por nível (`ReduceStreak`) [APK, nomes]; o Pulso faz o mesmo por padrão. |
+| 5 | **Resolvido**: no último marco a barra fica cheia (`ShowStreakAsFull`) [APK]; antes disso mostra o progresso até o próximo marco. |
+| 7 | Continua aberto: existe o tipo `HoldFlick` [APK], mas a regra de soltar sem deslizar não aparece; mantida a decisão (ÓTIMO). |
+| 11 | **Confirmado**: o original tem calibração manual com metrônomo e ajuste por aparelho [APK]. |
+| Novo | Pontuação máxima por dificuldade diverge: APK de 2025 usa 100k/150k/200k; vídeos e perfil indicam 50k/75k/100k. Adotado 50k/75k/100k. |

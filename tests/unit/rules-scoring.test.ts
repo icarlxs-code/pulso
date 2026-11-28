@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DIFFICULTY_RULES, classify, computeWindows } from '../../src/game/engine/rules';
-import { StreakTracker, computeRawMax, displayScore, gradeFor, multiplierFor } from '../../src/game/engine/scoring';
+import { StreakTracker, computeRawMax, computeScoreScale, displayScore, gradeFor, multiplierFor } from '../../src/game/engine/scoring';
 import { angleDiff, angleOf, FlickRecognizer, matchesDir, nearestDir } from '../../src/game/engine/gesture';
 import { makeChart } from './helpers';
 
@@ -108,8 +108,11 @@ describe('pontuação', () => {
   it('usa 250/200/100 pontos brutos com multiplicador', () => {
     const c = makeChart([{ b: 0, l: 0, k: 'tap' }], 'hard');
     expect(computeRawMax(c)).toBe(250);
-    const s = makeChart([{ b: 0, l: 0, k: 'stage' }], 'extreme');
-    expect(computeRawMax(s)).toBe(250 + DIFFICULTY_RULES.extreme.stageBonusRaw);
+    // cada nota de fase vale ~1,2% do máximo (medido no video_01)
+    const notes = Array.from({ length: 200 }, (_, i) => ({ b: i, l: (i % 3) as 0 | 1 | 2, k: 'tap' as const }));
+    const s = makeChart([...notes, ...[40, 80, 120, 160, 201].map((b) => ({ b: b + 0.5, l: 1 as const, k: 'stage' as const }))], 'extreme');
+    const sc = computeScoreScale(s);
+    expect(displayScore(sc.stageBonus, sc.rawMax, 'extreme')).toBe(1200);
   });
 
   it('dá estrelas e medalhas pelas frações da pontuação máxima', () => {
