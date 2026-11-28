@@ -1,0 +1,54 @@
+{
+ "id": "primeiro-pulso",
+ "title": "Primeiro Pulso",
+ "artist": "Pulso Original",
+ "genre": "Pop eletrônico",
+ "bpm": 96,
+ "duration": 58.25,
+ "offset": 0.25,
+ "firstSound": 0.25,
+ "description": "Faixa de aprendizado: toques, holds e swipes, um de cada vez.",
+ "theme": {
+  "name": "aurora",
+  "bg": "#0b1a33",
+  "bg2": "#1f5f9e",
+  "accent": "#38bdf8",
+  "hit": "#22d3ee",
+  "bar": "#e0f2fe",
+  "glow": "#7dd3fc"
+ },
+ "unlockStars": 0,
+ "tutorial": true,
+ "cover": "cover.webp",
+ "audio": {
+  "file": "audio.mp3",
+  "codec": "mp3",
+  "bitrateKbps": 192,
+  "sampleRate": 44100,
+  "channels": 2,
+  "bytes": 1399370
+ },
+ "charts": {
+  "normal": {
+   "file": "normal.json",
+   "notes": 42,
+   "version": "1.0.0"
+  },
+  "hard": {
+   "file": "hard.json",
+   "notes": 83,
+   "version": "1.0.0"
+  },
+  "extreme": {
+   "file": "extreme.json",
+   "notes": 81,
+   "version": "1.0.0"
+  }
+ },
+ "license": {
+  "status": "autorizado",
+  "type": "Composição original do projeto Pulso",
+  "notes": "Música, arranjo e síntese gerados pelo código em tools/music. Sem samples de terceiros."
+ },
+ "credits": "Composição e produção: Pulso Original (tools/music)"
+}

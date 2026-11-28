@@ -1,0 +1,54 @@
+{
+ "id": "neon-carioca",
+ "title": "Neon Carioca",
+ "artist": "Pulso Original",
+ "genre": "House",
+ "bpm": 124,
+ "duration": 119.379,
+ "offset": 0.25,
+ "firstSound": 0.25,
+ "description": "House noturno com stabs de órgão e um gancho sincopado.",
+ "theme": {
+  "name": "neon",
+  "bg": "#1a0b2e",
+  "bg2": "#6b21a8",
+  "accent": "#e879f9",
+  "hit": "#f0abfc",
+  "bar": "#f5d0fe",
+  "glow": "#d946ef"
+ },
+ "unlockStars": 0,
+ "tutorial": false,
+ "cover": "cover.webp",
+ "audio": {
+  "file": "audio.mp3",
+  "codec": "mp3",
+  "bitrateKbps": 192,
+  "sampleRate": 44100,
+  "channels": 2,
+  "bytes": 2866407
+ },
+ "charts": {
+  "normal": {
+   "file": "normal.json",
+   "notes": 164,
+   "version": "1.0.0"
+  },
+  "hard": {
+   "file": "hard.json",
+   "notes": 385,
+   "version": "1.0.0"
+  },
+  "extreme": {
+   "file": "extreme.json",
+   "notes": 524,
+   "version": "1.0.0"
+  }
+ },
+ "license": {
+  "status": "autorizado",
+  "type": "Composição original do projeto Pulso",
+  "notes": "Música, arranjo e síntese gerados pelo código em tools/music. Sem samples de terceiros."
+ },
+ "credits": "Composição e produção: Pulso Original (tools/music)"
+}

@@ -1,0 +1,54 @@
+{
+ "id": "brasa",
+ "title": "Brasa",
+ "artist": "Pulso Original",
+ "genre": "Drum & bass",
+ "bpm": 140,
+ "duration": 106.107,
+ "offset": 0.25,
+ "firstSound": 0.25,
+ "description": "Drum & bass quente, com quebras rápidas e baixo grave.",
+ "theme": {
+  "name": "brasa",
+  "bg": "#2a0f05",
+  "bg2": "#c2410c",
+  "accent": "#fb923c",
+  "hit": "#f472b6",
+  "bar": "#fed7aa",
+  "glow": "#fdba74"
+ },
+ "unlockStars": 8,
+ "tutorial": false,
+ "cover": "cover.webp",
+ "audio": {
+  "file": "audio.mp3",
+  "codec": "mp3",
+  "bitrateKbps": 192,
+  "sampleRate": 44100,
+  "channels": 2,
+  "bytes": 2547922
+ },
+ "charts": {
+  "normal": {
+   "file": "normal.json",
+   "notes": 126,
+   "version": "1.0.0"
+  },
+  "hard": {
+   "file": "hard.json",
+   "notes": 354,
+   "version": "1.0.0"
+  },
+  "extreme": {
+   "file": "extreme.json",
+   "notes": 345,
+   "version": "1.0.0"
+  }
+ },
+ "license": {
+  "status": "autorizado",
+  "type": "Composição original do projeto Pulso",
+  "notes": "Música, arranjo e síntese gerados pelo código em tools/music. Sem samples de terceiros."
+ },
+ "credits": "Composição e produção: Pulso Original (tools/music)"
+}

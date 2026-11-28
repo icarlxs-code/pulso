@@ -1,0 +1,221 @@
+{
+ "version": 1,
+ "songs": [
+  {
+   "id": "primeiro-pulso",
+   "title": "Primeiro Pulso",
+   "artist": "Pulso Original",
+   "genre": "Pop eletrônico",
+   "bpm": 96,
+   "duration": 58.25,
+   "offset": 0.25,
+   "firstSound": 0.25,
+   "description": "Faixa de aprendizado: toques, holds e swipes, um de cada vez.",
+   "theme": {
+    "name": "aurora",
+    "bg": "#0b1a33",
+    "bg2": "#1f5f9e",
+    "accent": "#38bdf8",
+    "hit": "#22d3ee",
+    "bar": "#e0f2fe",
+    "glow": "#7dd3fc"
+   },
+   "unlockStars": 0,
+   "tutorial": true,
+   "cover": "cover.webp",
+   "audio": {
+    "file": "audio.mp3",
+    "codec": "mp3",
+    "bitrateKbps": 192,
+    "sampleRate": 44100,
+    "channels": 2,
+    "bytes": 1399370
+   },
+   "charts": {
+    "normal": {
+     "file": "normal.json",
+     "notes": 42,
+     "version": "1.0.0"
+    },
+    "hard": {
+     "file": "hard.json",
+     "notes": 83,
+     "version": "1.0.0"
+    },
+    "extreme": {
+     "file": "extreme.json",
+     "notes": 81,
+     "version": "1.0.0"
+    }
+   },
+   "license": {
+    "status": "autorizado",
+    "type": "Composição original do projeto Pulso",
+    "notes": "Música, arranjo e síntese gerados pelo código em tools/music. Sem samples de terceiros."
+   },
+   "credits": "Composição e produção: Pulso Original (tools/music)"
+  },
+  {
+   "id": "neon-carioca",
+   "title": "Neon Carioca",
+   "artist": "Pulso Original",
+   "genre": "House",
+   "bpm": 124,
+   "duration": 119.379,
+   "offset": 0.25,
+   "firstSound": 0.25,
+   "description": "House noturno com stabs de órgão e um gancho sincopado.",
+   "theme": {
+    "name": "neon",
+    "bg": "#1a0b2e",
+    "bg2": "#6b21a8",
+    "accent": "#e879f9",
+    "hit": "#f0abfc",
+    "bar": "#f5d0fe",
+    "glow": "#d946ef"
+   },
+   "unlockStars": 0,
+   "tutorial": false,
+   "cover": "cover.webp",
+   "audio": {
+    "file": "audio.mp3",
+    "codec": "mp3",
+    "bitrateKbps": 192,
+    "sampleRate": 44100,
+    "channels": 2,
+    "bytes": 2866407
+   },
+   "charts": {
+    "normal": {
+     "file": "normal.json",
+     "notes": 164,
+     "version": "1.0.0"
+    },
+    "hard": {
+     "file": "hard.json",
+     "notes": 385,
+     "version": "1.0.0"
+    },
+    "extreme": {
+     "file": "extreme.json",
+     "notes": 524,
+     "version": "1.0.0"
+    }
+   },
+   "license": {
+    "status": "autorizado",
+    "type": "Composição original do projeto Pulso",
+    "notes": "Música, arranjo e síntese gerados pelo código em tools/music. Sem samples de terceiros."
+   },
+   "credits": "Composição e produção: Pulso Original (tools/music)"
+  },
+  {
+   "id": "mare-alta",
+   "title": "Maré Alta",
+   "artist": "Pulso Original",
+   "genre": "Synthwave",
+   "bpm": 108,
+   "duration": 101.028,
+   "offset": 0.25,
+   "firstSound": 0.25,
+   "description": "Synthwave de beira-mar: baixo pulsante e lead brilhante.",
+   "theme": {
+    "name": "mare",
+    "bg": "#06221f",
+    "bg2": "#0f766e",
+    "accent": "#2dd4bf",
+    "hit": "#34d399",
+    "bar": "#ccfbf1",
+    "glow": "#5eead4"
+   },
+   "unlockStars": 3,
+   "tutorial": false,
+   "cover": "cover.webp",
+   "audio": {
+    "file": "audio.mp3",
+    "codec": "mp3",
+    "bitrateKbps": 192,
+    "sampleRate": 44100,
+    "channels": 2,
+    "bytes": 2426296
+   },
+   "charts": {
+    "normal": {
+     "file": "normal.json",
+     "notes": 97,
+     "version": "1.0.0"
+    },
+    "hard": {
+     "file": "hard.json",
+     "notes": 245,
+     "version": "1.0.0"
+    },
+    "extreme": {
+     "file": "extreme.json",
+     "notes": 390,
+     "version": "1.0.0"
+    }
+   },
+   "license": {
+    "status": "autorizado",
+    "type": "Composição original do projeto Pulso",
+    "notes": "Música, arranjo e síntese gerados pelo código em tools/music. Sem samples de terceiros."
+   },
+   "credits": "Composição e produção: Pulso Original (tools/music)"
+  },
+  {
+   "id": "brasa",
+   "title": "Brasa",
+   "artist": "Pulso Original",
+   "genre": "Drum & bass",
+   "bpm": 140,
+   "duration": 106.107,
+   "offset": 0.25,
+   "firstSound": 0.25,
+   "description": "Drum & bass quente, com quebras rápidas e baixo grave.",
+   "theme": {
+    "name": "brasa",
+    "bg": "#2a0f05",
+    "bg2": "#c2410c",
+    "accent": "#fb923c",
+    "hit": "#f472b6",
+    "bar": "#fed7aa",
+    "glow": "#fdba74"
+   },
+   "unlockStars": 8,
+   "tutorial": false,
+   "cover": "cover.webp",
+   "audio": {
+    "file": "audio.mp3",
+    "codec": "mp3",
+    "bitrateKbps": 192,
+    "sampleRate": 44100,
+    "channels": 2,
+    "bytes": 2547922
+   },
+   "charts": {
+    "normal": {
+     "file": "normal.json",
+     "notes": 126,
+     "version": "1.0.0"
+    },
+    "hard": {
+     "file": "hard.json",
+     "notes": 354,
+     "version": "1.0.0"
+    },
+    "extreme": {
+     "file": "extreme.json",
+     "notes": 345,
+     "version": "1.0.0"
+    }
+   },
+   "license": {
+    "status": "autorizado",
+    "type": "Composição original do projeto Pulso",
+    "notes": "Música, arranjo e síntese gerados pelo código em tools/music. Sem samples de terceiros."
+   },
+   "credits": "Composição e produção: Pulso Original (tools/music)"
+  }
+ ]
+}
