@@ -320,6 +320,24 @@ export class GameController {
     }, this.setup.settings.reduceMotion ? 900 : 2300);
   }
 
+  /** Ganchos para testes de interface (usados só em desenvolvimento, via window.__pulso). */
+  testApi() {
+    const rect = () => this.canvas.getBoundingClientRect();
+    return {
+      chart: this.chart,
+      songTime: () => this.audio.songTime(),
+      /** Posição na tela (px do cliente) do centro de uma pista na zona de acerto. */
+      laneClientX: (laneX: number) => {
+        const r = rect();
+        return r.left + r.width / 2 + (laneX - 1) * this.renderer.laneWidth;
+      },
+      padClientY: () => rect().top + this.renderer.padY,
+      laneWidth: () => this.renderer.laneWidth,
+      stats: () => this.session?.stats() ?? null,
+      phase: () => this.phase,
+    };
+  }
+
   /**
    * Medição de desempenho (desenvolvimento): desenha `frames` quadros síncronos num trecho denso da música
    * e retorna o tempo médio e o pior quadro em ms. Não depende de requestAnimationFrame.
