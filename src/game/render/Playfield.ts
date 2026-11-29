@@ -89,6 +89,11 @@ export class Playfield {
   private embers: { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; ph: number }[] = [];
   private emberAcc = 0;
   private failT0 = -1;
+  private heatBar: HTMLCanvasElement | null = null;
+  private zoneGlow: CanvasGradient | null = null;
+  private shadeGrad: CanvasGradient | null = null;
+  /** Teto de densidade de pixels (o controle de desempenho pode baixar). */
+  maxDpr = 2;
   private lastPump = 0;
   private stageFlashT0 = -1e9;
   /** Explosão de marco de sequência (×2…×5). */
@@ -134,7 +139,7 @@ export class Playfield {
     this.W = w;
     this.H = h;
     // qualidade máxima: densidade real da tela (até 3x)
-    this.dpr = Math.min(dpr, 3);
+    this.dpr = Math.min(dpr, this.maxDpr);
     this.canvas.width = Math.round(w * this.dpr);
     this.canvas.height = Math.round(h * this.dpr);
     this.fieldW = Math.min(w, h * 0.52);
@@ -151,6 +156,9 @@ export class Playfield {
     this.sprites = new SpriteBank(noteW, noteH, this.theme, this.dpr);
     this.sprites.prewarm();
     this.trackLayer = null;
+    this.heatBar = null;
+    this.zoneGlow = null;
+    this.shadeGrad = null;
     this.bgLayers = null;
     this.glowGrad = null;
     this.flareGrad = null;
@@ -836,11 +844,14 @@ export class Playfield {
     ctx.drawImage(c, -this.W * 0.25, this.H - sideH, this.W * 0.5, sideH);
     ctx.drawImage(c, this.W * 0.75, this.H - sideH, this.W * 0.5, sideH);
     if (this.heat > 0.4) {
-      const gr = ctx.createRadialGradient(this.cx, this.yPad, 0, this.cx, this.yPad, this.laneW * 2.4);
-      gr.addColorStop(0, hexA(mixHex('#ff9a3c', this.theme.glow, 0.85), Math.min(1, 0.3 * (this.heat - 0.4) * flick)));
-      gr.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = gr;
+      if (!this.zoneGlow) {
+        const gr = ctx.createRadialGradient(this.cx, this.yPad, 0, this.cx, this.yPad, this.laneW * 2.4);
+        gr.addColorStop(0, hexA(mixHex('#ff9a3c', this.theme.glow, 0.85), 1));
+        gr.addColorStop(1, 'rgba(0,0,0,0)');
+        this.zoneGlow = gr;
+      }
+      ctx.globalAlpha = Math.min(1, 0.3 * (this.heat - 0.4) * flick);
+      ctx.fillStyle = this.zoneGlow;
       ctx.fillRect(0, this.yPad - this.laneW * 2.4, this.W, this.laneW * 4.8);
     }
     ctx.restore();
@@ -873,12 +884,20 @@ export class Playfield {
         const x = side < 0 ? (k + 0.5) * (this.W * 0.13 / bars) : this.W - (k + 0.5) * (this.W * 0.13 / bars);
         const wob = 0.55 + 0.45 * Math.sin(now * (5 + k) + k * 1.7 + (side > 0 ? 1 : 0));
         const len = this.H * (0.12 + 0.55 * h * (0.35 + 0.65 * e) * wob) * (0.7 + 0.3 * pump);
-        const g = ctx.createLinearGradient(0, this.H, 0, this.H - len);
-        g.addColorStop(0, hexA(this.theme.glow, 0.55 * h));
-        g.addColorStop(1, hexA(this.theme.glow, 0));
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = g;
-        ctx.fillRect(x - 2, this.H - len, 4, len);
+        if (!this.heatBar) {
+          const c = document.createElement('canvas');
+          c.width = 4;
+          c.height = 128;
+          const g2 = c.getContext('2d')!;
+          const g = g2.createLinearGradient(0, 128, 0, 0);
+          g.addColorStop(0, hexA(this.theme.glow, 0.55));
+          g.addColorStop(1, hexA(this.theme.glow, 0));
+          g2.fillStyle = g;
+          g2.fillRect(0, 0, 4, 128);
+          this.heatBar = c;
+        }
+        ctx.globalAlpha = h;
+        ctx.drawImage(this.heatBar, x - 2, this.H - len, 4, len);
       }
     }
     // halo do placar (como nos vídeos: o disco ganha um anel branco forte quando a sequência está alta)
@@ -1205,9 +1224,13 @@ export class Playfield {
       ctx.drawImage(this.cover, -k, -k, k * 2, k * 2);
       ctx.globalAlpha = 1;
       ctx.restore();
-      const shade = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R * 0.9);
-      shade.addColorStop(0, 'rgba(8,10,14,0.72)');
-      shade.addColorStop(1, 'rgba(8,10,14,0.45)');
+      if (!this.shadeGrad) {
+        const sg = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R * 0.9);
+        sg.addColorStop(0, 'rgba(8,10,14,0.72)');
+        sg.addColorStop(1, 'rgba(8,10,14,0.45)');
+        this.shadeGrad = sg;
+      }
+      const shade = this.shadeGrad;
       ctx.beginPath();
       ctx.arc(cx, cy, R * 0.9, 0, Math.PI * 2);
       ctx.fillStyle = shade;

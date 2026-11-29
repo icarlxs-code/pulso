@@ -10,6 +10,15 @@ import { RenderClock } from './clock';
 import { PostFX } from './render/glfx';
 import { Playfield, stageName } from './render/Playfield';
 
+/** Níveis de qualidade, do mais bonito ao mais leve (o controle de desempenho desce só se precisar). */
+const QUALITY = [
+  { dpr: 2, fx: true },
+  { dpr: 2, fx: false },
+  { dpr: 1.5, fx: false },
+  { dpr: 1.25, fx: false },
+];
+const QUALITY_KEY = 'hq.quality';
+
 export type GamePhase = 'loading' | 'ready' | 'countdown' | 'playing' | 'paused' | 'finishing' | 'finished' | 'error';
 
 export interface GameSettings {
@@ -74,10 +83,15 @@ export class GameController {
   /** Registro por nota da última partida (para a auditoria): instante esperado, real e diferença. */
   readonly hitLog: { id: string; expected: number; actual: number; deltaMs: number; judgment: string; part: string }[] = [];
   // resolução adaptativa: mede o intervalo entre quadros e baixa a densidade se não sustentar 60 fps
-  private frameAvg = 16.7;
+  private quality = 0;
+  private qualityAt = 0;
+  private winFrames = 0;
+  private winJank = 0;
+  private matchFrames = 0;
+  private matchJank = 0;
+  private fxOn = false;
+  private fxCanvas: HTMLCanvasElement | null = null;
   private lastFrame = 0;
-  private dprScale = 1;
-  private slowFrames = 0;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -89,11 +103,13 @@ export class GameController {
     this.audio = audio;
     // luz de verdade (bloom e afins) em WebGL por cima do desenho; sem WebGL, segue o desenho puro
     this.fx = fxCanvas ? PostFX.create(fxCanvas) : null;
+    this.fxCanvas = fxCanvas ?? null;
     if (this.fx) {
       canvas.classList.add('is-source');
       fxCanvas!.addEventListener('webglcontextlost', (e) => {
         e.preventDefault();
         this.fx = null;
+        this.fxOn = false;
         canvas.classList.remove('is-source');
         fxCanvas!.style.display = 'none';
       });
@@ -151,6 +167,13 @@ export class GameController {
       });
       if (this.destroyed) return;
       // tudo pronto antes de tocar: chart já salvo, áudio decodificado, imagens e cenário desenhados
+      let saved = 0;
+      try {
+        saved = Number(localStorage.getItem(QUALITY_KEY) ?? 0) || 0;
+      } catch {
+        saved = 0;
+      }
+      this.applyQuality(Math.max(0, Math.min(QUALITY.length - 1, saved)));
       this.renderer.prewarm(new GameSession(chart));
       this.setPhase('ready');
     } catch (e) {
@@ -209,6 +232,7 @@ export class GameController {
     this.audio.onEnded(() => this.onAudioEnded());
     this.clock.reset();
     this.failT = null;
+    this.winFrames = this.winJank = this.matchFrames = this.matchJank = 0;
     this.hitLog.length = 0;
     this.audio.onInterrupt(() => this.pause());
     this.audio.play(0);
@@ -279,18 +303,49 @@ export class GameController {
     if (this.session && !this.session.completed) this.session.update(this.session.endTime + 10);
   }
 
+  /**
+   * Controle de desempenho: mede os quadros reais da partida. Se mais de 8% dos quadros passam de 20 ms
+   * (perdeu quadro a 60 Hz), desce um nível de qualidade. O nível fica salvo no aparelho; se a partida
+   * inteira foi lisa, a próxima tenta um nível acima.
+   */
   private adaptResolution(frameMs: number): void {
-    this.frameAvg = this.frameAvg * 0.95 + Math.min(100, frameMs) * 0.05;
     if (this.phase !== 'playing') return;
-    // sem reduzir resolução: a qualidade fica sempre no máximo (pedido do jogador)
-    if (this.frameAvg > 1e9) this.slowFrames++;
-    else this.slowFrames = 0;
-    if (this.slowFrames > 90 && this.dprScale > 0.6) {
-      this.dprScale = Math.max(0.6, this.dprScale - 0.2);
-      this.slowFrames = 0;
-      const el = this.canvas.parentElement ?? this.canvas;
-      const r = el.getBoundingClientRect();
-      this.renderer.resize(r.width, r.height, (window.devicePixelRatio || 1) * this.dprScale);
+    if (frameMs > 250) return; // pausa, troca de aba: não conta
+    this.winFrames++;
+    if (frameMs > 20) this.winJank++;
+    if (this.winFrames < 90) return;
+    this.matchFrames += this.winFrames;
+    this.matchJank += this.winJank;
+    const now = performance.now();
+    if (this.winJank / this.winFrames > 0.08 && this.quality < QUALITY.length - 1 && now - this.qualityAt > 1500) {
+      this.applyQuality(this.quality + 1);
+      this.qualityAt = now;
+    }
+    this.winFrames = 0;
+    this.winJank = 0;
+  }
+
+  private applyQuality(q: number): void {
+    this.quality = q;
+    const Q = QUALITY[q];
+    this.renderer.maxDpr = Q.dpr;
+    this.fxOn = !!this.fx && Q.fx;
+    this.canvas.classList.toggle('is-source', this.fxOn);
+    if (this.fxCanvas) this.fxCanvas.style.visibility = this.fxOn ? 'visible' : 'hidden';
+    const el = this.canvas.parentElement ?? this.canvas;
+    const rc = el.getBoundingClientRect();
+    if (rc.width > 0) this.renderer.resize(rc.width, rc.height, window.devicePixelRatio || 1);
+  }
+
+  /** Guarda o nível de qualidade para a próxima partida (sobe um se esta foi lisa). */
+  private saveQuality(): void {
+    if (this.matchFrames < 300) return;
+    const smooth = this.matchJank / this.matchFrames < 0.01;
+    const next = smooth ? Math.max(0, this.quality - 1) : this.quality;
+    try {
+      localStorage.setItem(QUALITY_KEY, String(next));
+    } catch {
+      /* sem armazenamento */
     }
   }
 
@@ -339,12 +394,13 @@ export class GameController {
           : 'playing';
     const drawT = t + (this.setup.settings.visualOffsetMs ?? 0) / 1000;
     this.renderer.draw(drawT, now, s, mode, hud, this.audio.bands(this.bands));
-    if (this.fx) {
+    if (this.fx && this.fxOn) {
       try {
         this.fx.render(this.canvas, { ...this.renderer.fxState(now), reduceFlash: this.setup.settings.reduceFlash });
       } catch {
         // falha de GPU: volta para o desenho direto, sem efeitos
         this.fx = null;
+        this.fxOn = false;
         this.canvas.classList.remove('is-source');
       }
     }
@@ -382,6 +438,7 @@ export class GameController {
   }
 
   private finish(): void {
+    this.saveQuality();
     this.setPhase('finishing');
     this.input.setEnabled(false);
     const s = this.session!;
