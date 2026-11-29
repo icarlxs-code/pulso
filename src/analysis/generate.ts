@@ -116,6 +116,9 @@ function hash01(t: number, salt: number): number {
 }
 
 const GRID_W: Record<number, number> = { 1: 0.5, 2: 0.32, 4: 0.12, 3: 0.12, 8: 0, 0: -0.3 };
+/** A voz conduz: fração mínima da força do compasso vinda da voz e bônus das sílabas (ajustável nos testes). */
+export const VOZ = { share: 0.2, bonus: 0.8 };
+
 /** Características de cada ataque para o motor de decisão aprendido (mesma ordem dos pesos). */
 export const FEATURES = [
   'bias', 'forca', 'confianca', 'forca2',
@@ -293,10 +296,16 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
       // motor de decisão aprendido: a nota vale pelo quanto um designer de charts a escolheria; as
       // subdivisões da fase continuam mandando (fora delas, penalidade forte)
       const g = o.grid ?? 0;
-      const inDivs = relaxed || lvl.divs.includes(g) || (g === 8 && lvl.divs.includes(4)) || (o.kind === 'vocal' && g === 0) || !!o.fill;
-      const f = features(o, featCtx(o));
+      const ctx = featCtx(o);
+      // a voz conduz: no compasso em que o cantor canta, as sílabas viram as teclas (no ritmo do canto,
+      // mesmo fora da batida); a bateria fica de base. Medido no vídeo de referência: no trecho cantado,
+      // as teclas seguem as sílabas sincopadas, não a batida.
+      const voiceLeads = o.kind === 'vocal' && (ctx.share.vocals ?? 0) >= VOZ.share;
+      const inDivs = relaxed || voiceLeads || lvl.divs.includes(g) || (g === 8 && lvl.divs.includes(4)) || !!o.fill;
+      const f = features(o, ctx);
       let score = 0;
       for (let k = 0; k < f.length; k++) score += f[k] * (learned[k] ?? 0);
+      if (voiceLeads) score += VOZ.bonus * (0.5 + 0.5 * (o.confidence ?? 0.5));
       if (!inDivs) score -= 1.5;
       const bar = barOf(o.t);
       if (!byBar.has(bar)) byBar.set(bar, []);

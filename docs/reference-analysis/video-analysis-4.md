@@ -113,3 +113,20 @@ Oito em cada dez teclas do Pulso caem onde a referência também põe uma tecla.
 - O tipo de som é estimado por faixa de frequência; não separa voz de guitarra pelo nome.
 - E e F têm atraso entre imagem e som diferente dos outros (gravação); o alinhamento deles é menos confiável.
 - Notas longas e de arrastar são contadas como teclas (a borda do bloco é a mesma); o tipo de cada uma não foi medido.
+
+## Sétimo vídeo: a voz conduz (29/11/2026, noite)
+
+Partida enviada pelo usuário (792f8d4a, 45 s, 60 fps; música com voz e guitarra). 68 teclas medidas pela imagem;
+velocidade de novo em degraus por fase (524 → 459 → 393 ms entre as duas alturas).
+
+- 43% das teclas caem sobre uma sílaba da voz separada (acaso: 21%); bateria 46% (20%), baixo 38% (15%).
+- No trecho cantado as teclas seguem **as sílabas**, muitas fora da batida (13,1 / 13,3 / 13,9 / 14,1 / 15,0 /
+  19,8 / 20,0 s), e o Pulso punha teclas na bateria, em cima da batida (16,9 / 18,1 / 18,6 / 19,4 s).
+- As teclas do canto caem **na colcheia mais próxima** da sílaba (30,98 / 31,48 / 32,97 / 33,47 / 34,97 /
+  35,45 batidas): a voz é cantada livre, o chart é quantizado.
+
+Aplicado (motor de faixas 1.1.0): sílabas da voz entram mesmo sem ataque forte na mistura; no compasso em que
+a voz canta, as sílabas conduzem (podem cair fora da batida da fase); cada sílaba vai para a colcheia mais
+próxima (até 70 ms) ou semicolcheia (até 40 ms). Efeito medido: nesta música, cobertura do Difícil 30% → 43% e
+do Extremo 44% → 62%; Feel Good Inc. Difícil precisão 48% → 54% e cobertura 39% → 48%; as músicas sem voz
+ficaram iguais.

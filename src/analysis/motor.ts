@@ -41,6 +41,30 @@ const KIND: Record<string, EventKind> = {
 const BAND: Record<string, Onset['band']> = { kick: 'low', bass: 'low', snare: 'mid', vocal: 'mid', melodic: 'mid', other: 'mid', hihat: 'high', cymbal: 'high' };
 const BANDS: Record<string, number> = { kick: 1, bass: 1, snare: 3, vocal: 2, melodic: 2, other: 2, hihat: 4, cymbal: 4 };
 
+/** Instante (s) de uma posição fracionária na lista de batidas (inversa de gridInfo().beat). */
+function beatTime(beats: number[], b: number): number {
+  const n = beats.length;
+  if (b <= 0) return beats[0] + b * (beats[1] - beats[0]);
+  if (b >= n - 1) return beats[n - 1] + (b - (n - 1)) * (beats[n - 1] - beats[n - 2]);
+  const i = Math.floor(b);
+  return beats[i] + (b - i) * (beats[i + 1] - beats[i]);
+}
+
+/**
+ * A voz não é quantizada; o chart é. Nos vídeos de referência as teclas do canto caem na colcheia mais
+ * próxima da sílaba (ex.: 30,98 / 31,48 / 32,97 / 33,47 batidas). Sílaba a até 70 ms de uma colcheia vai
+ * para ela; senão, para a semicolcheia a até 40 ms; senão fica no instante cantado.
+ */
+export function quantizeVocal(beats: number[], t: number): number {
+  if (beats.length < 4) return t;
+  const b = gridInfo(beats, t).beat;
+  for (const [div, tol] of [[2, 0.07], [4, 0.04]] as const) {
+    const q = beatTime(beats, Math.round(b * div) / div);
+    if (Math.abs(q - t) <= tol) return q;
+  }
+  return t;
+}
+
 /** Junta a análise da mistura (batidas, andamento, energia, seções) com os eventos do motor. */
 export function mergeMotor(mix: Analysis, m: MotorAnalise, opts: { stemOnly?: boolean } = {}): Analysis {
   // padrão: só os ataques da mistura, com a identidade/fim/altura vindos das faixas (validado contra charts
@@ -109,11 +133,37 @@ export function mergeMotor(mix: Analysis, m: MotorAnalise, opts: { stemOnly?: bo
       seq: s.seq,
     });
   }
-  if (stemOnly) {
-    stem.forEach((s, j) => {
-      if (!used[j]) onsets.push({ ...s, strength: s.strength * 0.85 });
-    });
+  stem.forEach((s, j) => {
+    if (used[j]) return;
+    // sílabas da voz entram mesmo sem ataque na mistura (o cantor dá o ritmo por cima da banda; medido nos
+    // vídeos de referência: teclas que seguem só a voz); dos outros instrumentos só com stemOnly
+    const vocal = s.kind === 'vocal' && (s.confidence ?? 0) >= 0.45;
+    if (vocal || stemOnly) onsets.push({ ...s, strength: s.strength * (vocal ? 1 : 0.85) });
+  });
+  // sílabas na grade (colcheia/semicolcheia); duas sílabas no mesmo ponto: fica a mais forte
+  if (mix.beats.length >= 4) {
+    for (const o of onsets) {
+      if (o.kind !== 'vocal') continue;
+      const q = quantizeVocal(mix.beats, o.t);
+      if (q !== o.t) {
+        if (o.end !== undefined) o.end = Math.max(q + 0.1, o.end);
+        o.t = q;
+        const g = gridInfo(mix.beats, q);
+        o.beat = g.beat;
+        o.grid = g.grid;
+        o.gridErrMs = g.gridErrMs;
+      }
+    }
   }
   onsets.sort((a, b) => a.t - b.t);
-  return { ...mix, onsets, version: `${mix.version}+motor${m.versao}` };
+  const dedup: Onset[] = [];
+  for (const o of onsets) {
+    const prev = dedup[dedup.length - 1];
+    if (prev && prev.kind === 'vocal' && o.kind === 'vocal' && Math.abs(prev.t - o.t) < 0.003) {
+      if (o.strength > prev.strength) dedup[dedup.length - 1] = o;
+      continue;
+    }
+    dedup.push(o);
+  }
+  return { ...mix, onsets: dedup, version: `${mix.version}+motor${m.versao}` };
 }

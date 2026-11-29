@@ -1,6 +1,7 @@
 // Estado global do app (perfil, ajustes, progresso, catálogo) com persistência local.
 import { useSyncExternalStore } from 'react';
 import { forgetCharts, type SongMeta } from '../data/catalog';
+import { dedupeSongs } from '../data/dedupe';
 import { listRemoteSongs, publishSong, updateRemoteCharts } from '../data/cloud';
 import { chartIsStale, GENERATOR_VERSION } from '../analysis/version';
 import type { RawChart } from '../game/engine/chart';
@@ -137,8 +138,9 @@ export async function refreshCatalog(): Promise<void> {
   });
   // o app mostra só as músicas enviadas na plataforma (nuvem + as deste aparelho ainda não publicadas);
   // as faixas de demonstração que vêm com o app ficam de fora
+  // a lista vem da mais nova para a mais antiga; a cópia que fica é a mais antiga (ou a melhor processada)
   setState({
-    catalog: [...remote, ...userSongs.filter((s) => !remoteIds.has(s.id))],
+    catalog: dedupeSongs([...remote, ...userSongs.filter((s) => !remoteIds.has(s.id))].reverse()).reverse(),
     catalogError: null,
   });
 }

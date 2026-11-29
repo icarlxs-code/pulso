@@ -1,10 +1,10 @@
 name: Processar músicas (motor de faixas)
 # Separa voz, bateria, baixo e instrumentos (Demucs) das músicas enviadas, analisa cada faixa e grava os charts
-# e a análise de volta na nuvem. Roda de hora em hora e sob demanda (aprovado pelo dono do projeto).
+# e a análise de volta na nuvem. Roda a cada 30 minutos e sob demanda (aprovado pelo dono do projeto).
 # Cada música é processada uma vez por versão do motor; charts corrigidos à mão (+editado) nunca são trocados.
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '7,37 * * * *'
   workflow_dispatch:
     inputs:
       limite:

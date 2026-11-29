@@ -78,3 +78,15 @@ describe('gerador de notas', () => {
     }
   });
 });
+
+describe('voz na grade', async () => {
+  const { quantizeVocal } = await import('../../src/analysis/motor');
+  const beats = Array.from({ length: 40 }, (_, i) => 1 + i * 0.42);
+  it('sílaba perto da colcheia vai para ela; longe da grade fica como foi cantada', () => {
+    expect(quantizeVocal(beats, 1 + 0.21 + 0.05)).toBeCloseTo(1.21, 6);
+    expect(quantizeVocal(beats, 1 + 0.42 * 3 + 0.03)).toBeCloseTo(1 + 0.42 * 3, 6);
+    expect(quantizeVocal(beats, 1 + 0.42 * 5 + 0.105)).toBeCloseTo(1 + 0.42 * 5.25, 6);
+    const slow = Array.from({ length: 40 }, (_, i) => 1 + i * 0.8);
+    expect(quantizeVocal(slow, 1 + 0.8 * 7 + 0.29)).toBeCloseTo(1 + 0.8 * 7 + 0.29, 6);
+  });
+});

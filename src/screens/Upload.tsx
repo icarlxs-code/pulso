@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { back, navigate } from '../app/nav';
-import { addUserSong, audio } from '../app/store';
+import { addUserSong, audio, getState } from '../app/store';
+import { fileHash, findExisting } from '../data/dedupe';
 import type { UserSongRecord } from '../data/storage/storage';
 import { readTags } from '../data/media-tags';
 import { themeFromImageUrl } from '../data/palette';
@@ -233,6 +234,11 @@ export function Upload() {
         );
       }
       if (buf.duration < 20) throw new Error('A música precisa ter pelo menos 20 segundos.');
+      // a mesma música não entra duas vezes na plataforma (mesmo arquivo, ou mesmo título e duração)
+      const hash = await fileHash(bytes).catch(() => undefined);
+      const early = tags.title || file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
+      const dup = findExisting(getState().catalog, { title: early, artist: tags.artist, duration: buf.duration, fileHash: hash });
+      if (dup) throw new Error(`Essa música já está na plataforma ("${dup.title}"). Ela não foi enviada de novo.`);
       const n = buf.length;
       const mono = new Float32Array(n);
       for (let ch = 0; ch < buf.numberOfChannels; ch++) {
@@ -283,6 +289,7 @@ export function Upload() {
       const albumTheme = cover !== null && (coverRef.current || embedded || isVideo(file)) ? await themeFromImageUrl(cover).catch(() => null) : null;
       const meta = {
         id,
+        fileHash: hash,
         title,
         artist: tags.artist || 'Minha música',
         genre: 'Importada',

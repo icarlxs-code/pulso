@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { analyze } from '../../src/analysis/analyzer';
-import { generateChart } from '../../src/analysis/generate';
+import { generateChart, VOZ } from '../../src/analysis/generate';
 import { mergeMotor, type MotorAnalise } from '../../src/analysis/motor';
 import { PESOS } from '../../src/analysis/pesos';
 
@@ -17,6 +17,8 @@ if (!audio || !motorPath || !out) {
 }
 // pesos do motor de decisão de outro arquivo (validação: treina sem a música e testa nela)
 if (process.env.PESOS) Object.assign(PESOS, JSON.parse(readFileSync(process.env.PESOS, 'utf8')));
+if (process.env.VOZ_BONUS) VOZ.bonus = Number(process.env.VOZ_BONUS);
+if (process.env.VOZ_SHARE) VOZ.share = Number(process.env.VOZ_SHARE);
 const SR = 44100;
 const buf = execFileSync('ffmpeg', ['-v', 'error', '-i', audio, '-vn', '-ac', '1', '-ar', String(SR), '-f', 'f32le', '-'], { maxBuffer: 1 << 30 });
 const pcm = new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4);
