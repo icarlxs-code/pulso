@@ -10,7 +10,7 @@ test('toques, holds e swipes por eventos de ponteiro reais são julgados correta
   await page.getByRole('button', { name: 'Jogar' }).click();
   await expect(page.getByText('TOQUE PARA COMEÇAR')).toBeVisible({ timeout: 30_000 });
   // tocar para começar (toque real no canvas)
-  await page.locator('canvas').click({ position: { x: 60, y: 600 } });
+  await page.locator('canvas[role=img]').click({ position: { x: 60, y: 600 } });
   await expect(page.getByRole('button', { name: 'Pausar' })).toBeVisible();
 
   const result = await page.evaluate(async () => {
@@ -24,7 +24,7 @@ test('toques, holds e swipes por eventos de ponteiro reais são julgados correta
       phase(): string;
     };
     const api: Api = (window as any).__pulso.ctrl.testApi();
-    const canvas = document.querySelector('canvas')!;
+    const canvas = document.querySelector('canvas[role=img]')!;
     const y = api.padClientY();
     const fire = (type: string, id: number, x: number, yy: number) =>
       canvas.dispatchEvent(

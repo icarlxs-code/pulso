@@ -2317,3 +2317,12 @@ input[type='range']::-moz-range-thumb {
 .song-row__cover img {
   box-shadow: 0 0 0 2px var(--album-accent, transparent);
 }
+
+/* pós-processamento WebGL: o canvas 2D vira a fonte (invisível, mas continua recebendo os toques) */
+.game canvas.game__fx {
+  pointer-events: none;
+}
+
+.game canvas.is-source {
+  opacity: 0;
+}

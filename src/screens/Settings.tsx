@@ -103,6 +103,12 @@ export function SettingsScreen() {
           checked={s.showDeltas}
           onChange={(v) => void updateSettings({ showDeltas: v })}
         />
+        <Toggle
+          label="Efeitos de luz"
+          description="Brilho real (bloom), clarões e cores mais vivas na partida. Desligue se o aparelho ficar lento."
+          checked={s.lightFx !== false}
+          onChange={(v) => void updateSettings({ lightFx: v })}
+        />
       </div>
 
       <h2 className="section-title">Acessibilidade</h2>

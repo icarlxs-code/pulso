@@ -7,6 +7,7 @@ import { GameSession, type GameEvent } from './engine/session';
 import type { AttemptStats, Chart, Difficulty, NoteKind } from './engine/types';
 import { InputController } from './input/InputController';
 import { RenderClock } from './clock';
+import { PostFX } from './render/glfx';
 import { Playfield, stageName } from './render/Playfield';
 
 export type GamePhase = 'loading' | 'ready' | 'countdown' | 'playing' | 'paused' | 'finishing' | 'finished' | 'error';
@@ -68,6 +69,7 @@ export class GameController {
   private lastSongT = 0;
   // relógio suavizado só para o desenho (o julgamento usa o carimbo do toque no tempo do áudio)
   private clock = new RenderClock();
+  private fx: PostFX | null = null;
   private failT: number | null = null;
   /** Registro por nota da última partida (para a auditoria): instante esperado, real e diferença. */
   readonly hitLog: { id: string; expected: number; actual: number; deltaMs: number; judgment: string; part: string }[] = [];
@@ -82,9 +84,21 @@ export class GameController {
     audio: AudioEngine,
     private setup: GameSetup,
     private cb: GameCallbacks,
+    fxCanvas?: HTMLCanvasElement | null,
   ) {
     this.audio = audio;
-    this.renderer = new Playfield(canvas, setup.song.theme);
+    // luz de verdade (bloom e afins) em WebGL por cima do desenho; sem WebGL, segue o desenho puro
+    this.fx = fxCanvas ? PostFX.create(fxCanvas) : null;
+    if (this.fx) {
+      canvas.classList.add('is-source');
+      fxCanvas!.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        this.fx = null;
+        canvas.classList.remove('is-source');
+        fxCanvas!.style.display = 'none';
+      });
+    }
+    this.renderer = new Playfield(canvas, setup.song.theme, !!fxCanvas);
     this.renderer.setSettings({
       reduceMotion: setup.settings.reduceMotion,
       reduceFlash: setup.settings.reduceFlash,
@@ -325,6 +339,15 @@ export class GameController {
           : 'playing';
     const drawT = t + (this.setup.settings.visualOffsetMs ?? 0) / 1000;
     this.renderer.draw(drawT, now, s, mode, hud, this.audio.bands(this.bands));
+    if (this.fx) {
+      try {
+        this.fx.render(this.canvas, { ...this.renderer.fxState(now), reduceFlash: this.setup.settings.reduceFlash });
+      } catch {
+        // falha de GPU: volta para o desenho direto, sem efeitos
+        this.fx = null;
+        this.canvas.classList.remove('is-source');
+      }
+    }
   };
 
   private handleEvents(events: GameEvent[], now: number): void {
@@ -435,6 +458,7 @@ export class GameController {
   }
 
   destroy(): void {
+    this.fx?.dispose();
     this.destroyed = true;
     this.abort.abort();
     cancelAnimationFrame(this.raf);

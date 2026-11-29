@@ -20,6 +20,8 @@ export interface Settings {
   reduceMotion: boolean;
   reduceFlash: boolean;
   showDeltas: boolean;
+  /** Pós-processamento WebGL (bloom, clarões). */
+  lightFx: boolean;
   /** Modo demonstração: libera todas as músicas e dificuldades. */
   unlockAll: boolean;
 }
@@ -36,6 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
   reduceMotion: false,
   reduceFlash: false,
   showDeltas: false,
+  lightFx: true,
   unlockAll: false,
 };
 

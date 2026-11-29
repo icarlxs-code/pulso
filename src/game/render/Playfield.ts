@@ -89,6 +89,8 @@ export class Playfield {
   private embers: { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; ph: number }[] = [];
   private emberAcc = 0;
   private failT0 = -1;
+  private lastPump = 0;
+  private stageFlashT0 = -1e9;
   /** Explosão de marco de sequência (×2…×5). */
   private burst: { t0: number; mult: number; color: string } | null = null;
   private bgLayers: { off: HTMLCanvasElement; on: HTMLCanvasElement } | null = null;
@@ -106,8 +108,10 @@ export class Playfield {
   constructor(
     private canvas: HTMLCanvasElement,
     theme: ThemeColors,
+    /** Com pós-processamento WebGL o canvas vira textura: sem modo dessincronizado. */
+    asSource = false,
   ) {
-    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: !asSource });
     if (!ctx) throw new Error('Canvas 2D indisponível');
     this.ctx = ctx;
     this.theme = theme;
@@ -246,6 +250,7 @@ export class Playfield {
           break;
         case 'stage':
           this.stageBanner = { text: stageName(e.index, e.final), t0: now };
+          this.stageFlashT0 = now;
           if (e.final) this.completeT0 = now + 0.35;
           break;
         case 'holdStart':
@@ -852,6 +857,7 @@ export class Playfield {
     const spb = 60 / s.chart.tempo.bpm;
     const ph = ((t - s.chart.tempo.offset) / spb) % 1;
     const pump = ph < 0 ? 0 : Math.exp(-ph * 6);
+    this.lastPump = pump;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     // pista pulsando na batida
@@ -927,6 +933,19 @@ export class Playfield {
     ctx.fillStyle = '#ffffff';
     ctx.fillText(`×${b.mult}`, 0, 0);
     ctx.restore();
+  }
+
+  /** Estado para o pós-processamento (bloom, clarão, pulso). */
+  fxState(now: number): { heat: number; flash: number; pump: number; tint: string } {
+    const b = this.burst ? Math.max(0, 1 - (now - this.burst.t0) / 0.45) : 0;
+    const st = Math.max(0, 1 - (now - this.stageFlashT0) / 0.5) * 0.7;
+    const fail = this.failT0 > 0 ? Math.max(0, 1 - (now - this.failT0) / 0.4) * 0.8 : 0;
+    return {
+      heat: this.failT0 > 0 ? this.heat * 0.3 : this.heat,
+      flash: Math.max(b, st, fail),
+      pump: this.heat > 0.08 ? this.lastPump : 0,
+      tint: fail > 0 ? '#ff2d55' : this.theme.glow,
+    };
   }
 
   /** Brasas subindo pela tela; quantidade proporcional à febre. */

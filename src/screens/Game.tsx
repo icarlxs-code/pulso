@@ -43,6 +43,7 @@ export function Game({
   autoplay?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const fxRef = useRef<HTMLCanvasElement>(null);
   const ctrlRef = useRef<GameController | null>(null);
   const [phase, setPhase] = useState<GamePhase>('loading');
   const [error, setError] = useState<{ msg: string; retry: boolean } | null>(null);
@@ -108,6 +109,7 @@ export function Game({
           window.setTimeout(() => setHint(null), 2600);
         },
       },
+      s.lightFx === false ? null : fxRef.current
     );
     ctrlRef.current = ctrl;
     if (import.meta.env.DEV) (window as unknown as { __pulso?: unknown }).__pulso = { ctrl };
@@ -172,6 +174,7 @@ export function Game({
   return (
     <main className="screen screen--flush" style={{ ['--theme-bg2' as string]: song.theme.bg2 }}>
       <div className="game">
+        <canvas ref={fxRef} className="game__fx" aria-hidden="true" />
         <canvas ref={canvasRef} aria-label={`Partida: ${song.title}, ${DIFFICULTY_RULES[difficulty].label}`} role="img" />
 
         {(phase === 'playing' || phase === 'countdown') && (
