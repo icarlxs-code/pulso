@@ -18,6 +18,7 @@ import {
 import { abandonedAttempt, applyResult, type ApplyInput, type ResultSummary } from '../data/progression';
 import { MemoryStorage, openStorage, type Storage, type UserSongRecord } from '../data/storage/storage';
 import { AudioEngine } from '../game/audio/AudioEngine';
+import { autoAdjust } from '../game/calibration';
 import type { AttemptStats, Difficulty } from '../game/engine/types';
 
 export interface AppState {
@@ -158,12 +159,20 @@ const upgrading = new Map<string, Promise<ChartSet | null>>();
  * então cada música é refeita uma vez só (para todo mundo).
  */
 export function upgradeSongCharts(song: SongMeta, buffer: AudioBuffer): Promise<ChartSet | null> {
-  if (!songChartsStale(song)) return Promise.resolve(null);
+  if (!song.local) return Promise.resolve(null);
   let p = upgrading.get(song.id);
   if (!p) {
     p = (async () => {
       const key = `charts:${song.id}`;
       const cached = await storage.get<{ version: string; charts: ChartSet }>(key).catch(() => undefined);
+      const edited = (c: ChartSet | undefined) => !!c && Object.values(c).some((x) => x?.version?.includes('+editado'));
+      // charts corrigidos no editor deste aparelho (a nuvem pode não ter aceitado): valem mais que os da nuvem
+      if (cached && edited(cached.charts) && !edited(song.local!.charts)) {
+        song.local!.charts = cached.charts;
+        forgetCharts(song.id);
+        return cached.charts;
+      }
+      if (!songChartsStale(song)) return null;
       let charts: ChartSet;
       if (cached && cached.version === GENERATOR_VERSION) charts = cached.charts;
       else {
@@ -213,6 +222,28 @@ function analyzeInWorker(buffer: AudioBuffer, id: string): Promise<ChartSet> {
     };
     worker.postMessage({ pcm: mono, sampleRate: buffer.sampleRate, id }, [mono.buffer]);
   });
+}
+
+/**
+ * Grava os charts corrigidos no editor: no aparelho (cache e registro local) e na nuvem, para todo mundo.
+ * Devolve se a nuvem aceitou.
+ */
+export async function saveEditedCharts(song: SongMeta, charts: ChartSet): Promise<boolean> {
+  if (!song.local) throw new Error('Só músicas enviadas podem ser editadas');
+  song.local.charts = charts;
+  forgetCharts(song.id);
+  await storage.set(`charts:${song.id}`, { version: GENERATOR_VERSION, charts }).catch(() => undefined);
+  const rec = userRecords.find((r) => r.id === song.id);
+  if (rec) {
+    rec.charts = charts;
+    await storage.putSong(rec).catch(() => undefined);
+  }
+  try {
+    await updateRemoteCharts(song.id, charts);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Salva uma música enviada pelo jogador e a coloca no topo da coleção. */
@@ -272,6 +303,31 @@ export function syncCalibrationForRoute(): void {
   if (offsetMs !== state.settings.offsetMs || visualOffsetMs !== state.settings.visualOffsetMs) {
     void updateSettings({ offsetMs, visualOffsetMs });
   }
+}
+
+/**
+ * Ajuste fino automático da latência (ligado em Ajustes): corrige a calibração do som desta saída de áudio
+ * pelos toques da partida. Devolve a mudança aplicada (ms), ou 0.
+ */
+export async function autoCalibrateFromMatch(tapDeltasMs: number[]): Promise<number> {
+  if (state.settings.autoCalibrate === false) return 0;
+  const d = autoAdjust(tapDeltasMs);
+  if (!d) return 0;
+  const offsetMs = Math.max(-300, Math.min(500, state.settings.offsetMs + d));
+  const calibrations = { ...(state.settings.calibrations ?? {}) };
+  if (audio.context) {
+    const { key, label } = audioRouteKey();
+    const r = audio.latencyReport();
+    const prev = calibrations[key];
+    calibrations[key] = {
+      key, label, at: Date.now(), outputLatencyMs: r.outputMs, baseLatencyMs: r.baseMs,
+      audioTapMs: offsetMs, audioSpreadMs: prev?.audioSpreadMs ?? null,
+      visualTapMs: prev?.visualTapMs ?? state.settings.visualOffsetMs, visualSpreadMs: prev?.visualSpreadMs ?? null,
+      samples: (prev?.samples ?? 0) + tapDeltasMs.length,
+    };
+  }
+  await updateSettings({ offsetMs, calibrations });
+  return d;
 }
 
 export async function updateProfile(patch: Partial<Profile>): Promise<void> {

@@ -24,6 +24,8 @@ export interface Settings {
   lightFx: boolean;
   /** Modo demonstração: libera todas as músicas e dificuldades. */
   unlockAll: boolean;
+  /** Ajuste fino automático da latência do som pelos toques de cada partida. */
+  autoCalibrate?: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -40,6 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showDeltas: false,
   lightFx: true,
   unlockAll: false,
+  autoCalibrate: true,
 };
 
 /**

@@ -1,0 +1,319 @@
+"""Análise de cada faixa separada: eventos musicais com instante, fim, altura, força e confiança.
+
+Voz: sílabas (ataques de consoante/vogal, retomada de voz, troca de nota), vogais sustentadas, melismas,
+pausas, sequências rápidas. Bateria: bumbo, caixa, chimbal, pratos, viradas. Baixo: ataques e notas.
+Outros (instrumentos/melodia): ataques, notas sustentadas, riffs/arpejos, efeitos.
+Tudo com librosa (ISC) + NumPy/SciPy; altura por pYIN.
+"""
+import numpy as np
+import librosa
+from scipy.ndimage import maximum_filter1d, uniform_filter1d
+
+SR_A = 22050       # taxa da análise espectral
+HOP = 256          # ~11,6 ms
+HOP_P = 512        # pYIN, ~23 ms
+
+
+def _mono(x: np.ndarray, sr: int) -> np.ndarray:
+    y = x.mean(0) if x.ndim == 2 else x
+    return librosa.resample(y.astype(np.float32), orig_sr=sr, target_sr=SR_A) if sr != SR_A else y.astype(np.float32)
+
+
+def _picos(env: np.ndarray, rel: float, dist_s: float, piso: float) -> np.ndarray:
+    """Picos acima de uma média local (adaptativo) e de um piso absoluto."""
+    w = max(3, int(1.5 * SR_A / HOP))
+    loc = uniform_filter1d(env, w) + 1e-9
+    mx = maximum_filter1d(env, max(3, int(dist_s * SR_A / HOP)))
+    ok = (env == mx) & (env > loc * rel) & (env > piso)
+    return np.flatnonzero(ok)
+
+
+def refinar(y44: np.ndarray, t: float, sr: int = 44100) -> float:
+    """Instante do ataque na amostra: bloco de 1 ms onde a energia mais sobe (perto da estimativa)."""
+    B = sr // 1000
+    i0, i1 = int((t - 0.03) * sr), int((t + 0.02) * sr)
+    if i0 < 6 * B or i1 >= len(y44):
+        return t
+    seg = y44[i0 - 6 * B:i1]
+    nb = len(seg) // B
+    e = (seg[:nb * B].reshape(nb, B) ** 2).sum(1) + 1e-12
+    best, bk = -np.inf, -1
+    peak = e.max()
+    centro = 6 + (t - i0 / sr) * 1000
+    for k in range(6, nb - 2):
+        r = max(e[k], e[k + 1], e[k + 2]) / max(e[k - 4:k].max(), 1e-12)
+        if r < 2.0:
+            continue
+        sc = np.log(r) + 0.7 * np.log(max(e[k], e[k + 1], e[k + 2]) / peak) - 0.02 * abs(k - centro)
+        if sc > best:
+            best, bk = sc, k
+    return t if bk < 0 else (i0 - 6 * B + bk * B + B / 2) / sr
+
+
+def _rms(y: np.ndarray) -> np.ndarray:
+    return librosa.feature.rms(y=y, frame_length=1024, hop_length=HOP, center=True)[0]
+
+
+def _clareza(stem_rms: np.ndarray, mix_rms: np.ndarray) -> np.ndarray:
+    """Quanto a faixa aparece na mistura (0..1), suavizado em ~1 s."""
+    w = int(1.0 * SR_A / HOP)
+    s = uniform_filter1d(stem_rms ** 2, w)
+    m = uniform_filter1d(mix_rms ** 2, w) + 1e-12
+    return np.sqrt(np.clip(s / m, 0, 1))
+
+
+def _f2t(i):
+    return i * HOP / SR_A
+
+
+def bateria(y: np.ndarray, y44: np.ndarray, clar: np.ndarray) -> tuple[list, list]:
+    S = np.abs(librosa.stft(y, n_fft=1024, hop_length=HOP))
+    f = librosa.fft_frequencies(sr=SR_A, n_fft=1024)
+    env = librosa.onset.onset_strength(S=librosa.amplitude_to_db(S, ref=np.max), sr=SR_A, hop_length=HOP)
+    p95 = np.percentile(env, 95) + 1e-9
+    idx = _picos(env, 1.6, 0.05, p95 * 0.15)
+    bands = {'low': f < 150, 'mid': (f >= 150) & (f < 3000), 'high': f >= 5000}
+    P = {k: (S[m] ** 2).sum(0) for k, m in bands.items()}
+    ev = []
+    for i in idx:
+        a, b = max(0, i - 4), i - 1
+        d = {k: max(0.0, P[k][i:i + 5].mean() - P[k][a:b + 1].mean() if b >= a else P[k][i:i + 5].mean()) for k in P}
+        tot = sum(d.values()) + 1e-12
+        lo, mi, hi = d['low'] / tot, d['mid'] / tot, d['high'] / tot
+        # duração do agudo (prato soa muito mais que o chimbal)
+        h = P['high'][i:i + int(0.8 * SR_A / HOP)]
+        dec = (np.argmax(h < h.max() * 0.2) if (h < h.max() * 0.2).any() else len(h)) * HOP / SR_A
+        if lo > 0.45:
+            tipo = 'kick'
+        elif hi > 0.55:
+            tipo = 'cymbal' if dec > 0.35 else 'hihat'
+        else:
+            tipo = 'snare'
+        t = refinar(y44, _f2t(i))
+        forca = float(min(1.0, env[i] / p95))
+        ev.append({'t': t, 'fonte': 'drums', 'tipo': tipo, 'forca': forca * float(0.4 + 0.6 * clar[min(i, len(clar) - 1)]),
+                   'confianca': float(min(1.0, 0.4 + 0.6 * forca)), 'bandas': (1 if lo > 0.25 else 0) | (2 if mi > 0.25 else 0) | (4 if hi > 0.25 else 0)})
+    # viradas: 4+ golpes (sem chimbal) com até 0,14 s entre eles
+    viradas = []
+    golpes = [e for e in ev if e['tipo'] in ('snare', 'kick')]
+    k = 0
+    while k < len(golpes):
+        j = k
+        while j + 1 < len(golpes) and golpes[j + 1]['t'] - golpes[j]['t'] <= 0.14:
+            j += 1
+        if j - k >= 3:
+            viradas.append({'inicio': golpes[k]['t'], 'fim': golpes[j]['t']})
+            for e in golpes[k:j + 1]:
+                e['virada'] = True
+        k = j + 1
+    return ev, viradas
+
+
+def _pitch(y: np.ndarray, fmin: float, fmax: float):
+    f0, voiced, prob = librosa.pyin(y, fmin=fmin, fmax=fmax, sr=SR_A, frame_length=2048, hop_length=HOP_P, fill_na=np.nan)
+    t = librosa.times_like(f0, sr=SR_A, hop_length=HOP_P)
+    midi = librosa.hz_to_midi(f0)
+    return t, midi, voiced, prob
+
+
+def _amostra(tp: np.ndarray, v: np.ndarray, t0: float, t1: float) -> np.ndarray:
+    m = (tp >= t0) & (tp < t1)
+    return v[m]
+
+
+def voz(y: np.ndarray, y44: np.ndarray, clar: np.ndarray) -> tuple[list, list, dict]:
+    rms = _rms(y)
+    if rms.max() < 1e-4:
+        return [], [], {}
+    ref = np.percentile(rms[rms > 0], 95) + 1e-9
+    ativo = rms > ref * 0.12
+    tp, midi, voiced, prob = _pitch(y, 80, 1000)
+    # (a) ataques espectrais na faixa da voz
+    env = librosa.onset.onset_strength(y=y, sr=SR_A, hop_length=HOP, fmax=5000)
+    p95 = np.percentile(env, 95) + 1e-9
+    cand = {int(i): float(env[i] / p95) for i in _picos(env, 1.4, 0.06, p95 * 0.12) if ativo[i]}
+    origem = {i: 'ataque' for i in cand}
+    # (b) voz voltando (sem voz → com voz)
+    vp = np.interp(np.arange(len(rms)) * HOP / SR_A, tp, prob)
+    for i in np.flatnonzero((vp[1:] > 0.5) & (vp[:-1] <= 0.5)) + 1:
+        if ativo[min(i + 2, len(ativo) - 1)] and int(i) not in cand:
+            cand[int(i)] = 0.5
+            origem[int(i)] = 'voz'
+    # (c) troca de nota sustentada (melisma ou nova sílaba sem consoante)
+    mf = np.interp(np.arange(len(rms)) * HOP / SR_A, tp, np.nan_to_num(midi, nan=0.0))
+    w = int(0.07 * SR_A / HOP)
+    for i in range(w, len(mf) - w):
+        a, b = mf[i - w:i], mf[i:i + w]
+        if (a > 0).all() and (b > 0).all() and abs(np.median(b) - np.median(a)) > 1.2 and np.std(b) < 0.5:
+            if not any(abs(i - c) < w for c in cand):
+                cand[i] = 0.35
+                origem[i] = 'nota'  # troca de nota sem consoante: melisma (várias notas na mesma vogal)
+    # (d) vale de energia dentro da voz (consoante entre sílabas)
+    sm = uniform_filter1d(rms, 3)
+    for i in range(3, len(sm) - 3):
+        if sm[i] < sm[i - 3:i + 4].max() * 0.55 and sm[i] == sm[i - 3:i + 4].min() and ativo[i]:
+            j = i + int(np.argmax(sm[i:i + 6]))
+            if not any(abs(j - c) < w for c in cand):
+                cand[j] = 0.3
+                origem[j] = 'consoante'
+    idx = sorted(cand)
+    # junta candidatos a menos de 70 ms
+    pts = []
+    for i in idx:
+        if pts and (i - pts[-1][0]) * HOP / SR_A < 0.07:
+            if cand[i] > pts[-1][1]:
+                pts[-1] = (pts[-1][0], cand[i])
+            continue
+        pts.append((i, cand[i]))
+    ev = []
+    for n, (i, s) in enumerate(pts):
+        t0 = _f2t(i)
+        nxt = _f2t(pts[n + 1][0]) if n + 1 < len(pts) else t0 + 2.0
+        # fim: próxima sílaba, ou a voz some (energia < 30% do pico da sílaba ou sem voz por 80 ms)
+        j = i
+        pk = rms[i:i + 4].max()
+        lim = int(nxt * SR_A / HOP)
+        falta = 0
+        while j < min(lim, len(rms) - 1):
+            j += 1
+            if rms[j] < pk * 0.3:
+                break
+            falta = falta + 1 if vp[j] < 0.3 else 0
+            if falta * HOP / SR_A > 0.08:
+                break
+        t1 = _f2t(j)
+        dur = t1 - t0
+        notas = _amostra(tp, midi, t0, t1)
+        notas = notas[~np.isnan(notas)] if len(notas) else notas
+        alt = float(np.median(notas)) if len(notas) else None
+        estab = float(np.mean(np.abs(notas - alt) < 0.5)) if len(notas) and alt is not None else 0.0
+        faixa = float(np.ptp(notas)) if len(notas) > 2 else 0.0
+        t = refinar(y44, t0)
+        ev.append({
+            't': t, 'fim': t1, 'fonte': 'vocals', 'tipo': 'vocal',
+            'forca': float(min(1.0, (0.5 * min(1.0, s) + 0.5 * pk / ref)) * (0.4 + 0.6 * clar[min(i, len(clar) - 1)])),
+            'confianca': float(min(1.0, 0.3 + 0.4 * min(1.0, s) + 0.3 * (np.mean(_amostra(tp, prob, t0, t1)) if len(notas) else 0))),
+            'altura': alt, 'estabilidade': estab, 'duracao': dur,
+            'sustentada': bool(dur >= 0.45 and estab >= 0.55),
+            'melisma': bool(origem.get(i) == 'nota' or (faixa > 2.0 and dur >= 0.3 and estab < 0.55)),
+            'silaba': True,
+        })
+    # sequências de sílabas rápidas
+    for a in range(len(ev) - 2):
+        if ev[a + 2]['t'] - ev[a]['t'] < 0.42:
+            for e in ev[a:a + 3]:
+                e['rapida'] = True
+    # pausas da voz (silêncio de 0,35 s ou mais entre trechos cantados)
+    pausas = []
+    k = 0
+    while k < len(ativo):
+        if not ativo[k]:
+            j = k
+            while j < len(ativo) and not ativo[j]:
+                j += 1
+            if (j - k) * HOP / SR_A >= 0.35:
+                pausas.append({'inicio': _f2t(k), 'fim': _f2t(j)})
+            k = j
+        else:
+            k += 1
+    return ev, pausas, {'tp': tp, 'midi': midi}
+
+
+def instrumento(y: np.ndarray, y44: np.ndarray, clar: np.ndarray, fonte: str, fmin: float, fmax: float) -> tuple[list, list]:
+    rms = _rms(y)
+    if rms.max() < 1e-4:
+        return [], []
+    ref = np.percentile(rms[rms > 0], 95) + 1e-9
+    env = librosa.onset.onset_strength(y=y, sr=SR_A, hop_length=HOP)
+    p95 = np.percentile(env, 95) + 1e-9
+    idx = _picos(env, 1.5, 0.06, p95 * 0.15)
+    tp, midi, voiced, prob = _pitch(y, fmin, fmax)
+    flat = librosa.feature.spectral_flatness(y=y, hop_length=HOP)[0]
+    ev = []
+    for n, i in enumerate(idx):
+        t0 = _f2t(i)
+        nxt = _f2t(idx[n + 1]) if n + 1 < len(idx) else t0 + 3
+        pk = rms[i:i + 5].max()
+        j = i
+        while j < min(int(nxt * SR_A / HOP), len(rms) - 1) and rms[j] >= pk * 0.35:
+            j += 1
+        t1 = _f2t(j)
+        notas = _amostra(tp, midi, t0 + 0.02, min(t1, t0 + 0.25))
+        notas = notas[~np.isnan(notas)] if len(notas) else notas
+        alt = float(np.median(notas)) if len(notas) >= 2 else None
+        todas = _amostra(tp, midi, t0, t1)
+        todas = todas[~np.isnan(todas)] if len(todas) else todas
+        estab = float(np.mean(np.abs(todas - alt) < 0.6)) if alt is not None and len(todas) else 0.0
+        efeito = bool(flat[i:i + 5].mean() > 0.3 and alt is None)
+        forca = float(min(1.0, env[i] / p95))
+        tipo = 'bass' if fonte == 'bass' else ('other' if efeito else 'melodic')
+        ev.append({
+            't': refinar(y44, t0), 'fim': t1, 'fonte': fonte, 'tipo': tipo,
+            'forca': forca * float(0.4 + 0.6 * clar[min(i, len(clar) - 1)]),
+            'confianca': float(min(1.0, 0.35 + 0.45 * forca + (0.2 if alt is not None else 0))),
+            'altura': alt, 'estabilidade': estab, 'duracao': t1 - t0,
+            'sustentada': bool(t1 - t0 >= 0.5 and estab >= 0.5), 'efeito': efeito,
+        })
+    # riffs e arpejos: 4+ ataques com intervalo regular (±20%) de até 0,3 s
+    seqs = []
+    k = 0
+    while k < len(ev) - 3:
+        d0 = ev[k + 1]['t'] - ev[k]['t']
+        j = k + 1
+        while j + 1 < len(ev) and d0 <= 0.3 and abs((ev[j + 1]['t'] - ev[j]['t']) - d0) <= 0.2 * d0:
+            j += 1
+        if j - k >= 3 and d0 <= 0.3:
+            alts = [e['altura'] for e in ev[k:j + 1] if e['altura'] is not None]
+            mud = sum(1 for a, b in zip(alts, alts[1:]) if abs(a - b) > 0.5)
+            tipo = 'arpejo' if alts and mud >= len(alts) * 0.6 else 'riff'
+            seqs.append({'inicio': ev[k]['t'], 'fim': ev[j]['t'], 'tipo': tipo, 'fonte': fonte})
+            for e in ev[k:j + 1]:
+                e['sequencia'] = tipo
+            k = j
+        else:
+            k += 1
+    return ev, seqs
+
+
+def envelope(y: np.ndarray, hz: int = 20) -> list:
+    """Energia da faixa a 20 Hz (para o editor), 0..1."""
+    r = _rms(y)
+    n = int(len(r) * HOP / SR_A * hz)
+    t = np.arange(n) / hz
+    v = np.interp(t, np.arange(len(r)) * HOP / SR_A, r)
+    m = v.max() + 1e-9
+    return [round(float(a / m), 3) for a in v]
+
+
+def analisar(faixas: dict[str, np.ndarray], mix: np.ndarray, sr: int = 44100) -> dict:
+    """faixas/mix: [2, n] a 44,1 kHz. Devolve o dicionário de análise (JSON)."""
+    ym = _mono(mix, sr)
+    mix_rms = _rms(ym)
+    out = {'eventos': [], 'viradas': [], 'pausasVoz': [], 'sequencias': [], 'energia': {}}
+    for nome, x in faixas.items():
+        y = _mono(x, sr)
+        y44 = x.mean(0).astype(np.float32)
+        r = _rms(y)
+        n = min(len(r), len(mix_rms))
+        clar = _clareza(r[:n], mix_rms[:n])
+        if nome == 'drums':
+            ev, vir = bateria(y, y44, clar)
+            out['viradas'] += vir
+        elif nome == 'vocals':
+            ev, pausas, _ = voz(y, y44, clar)
+            out['pausasVoz'] = pausas
+        elif nome == 'bass':
+            ev, seq = instrumento(y, y44, clar, 'bass', 30, 400)
+            out['sequencias'] += seq
+        else:
+            ev, seq = instrumento(y, y44, clar, 'other', 80, 2000)
+            out['sequencias'] += seq
+        out['eventos'] += ev
+        out['energia'][nome] = envelope(y)
+    out['energia']['mix'] = envelope(ym)
+    out['eventos'].sort(key=lambda e: e['t'])
+    for e in out['eventos']:
+        for k, v in list(e.items()):
+            if isinstance(v, float):
+                e[k] = round(v, 5)
+    return out

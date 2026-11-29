@@ -227,7 +227,16 @@ export function Results({ data }: { data: ResultsData }) {
                 <span>Dificuldade {DIFFICULTY_RULES[u.difficulty].label} liberada</span>
               </div>
             ))}
-            {timingAdvice && (
+            {!!data.calibrationMs && (
+              <div className="reward" role="status">
+                <Icon name="timer" />
+                <span style={{ flex: 1 }}>
+                  Sincronia ajustada sozinha em {data.calibrationMs > 0 ? '+' : ''}{data.calibrationMs} ms: seus toques vinham
+                  {data.calibrationMs > 0 ? ' um pouco depois' : ' um pouco antes'} do som neste fone/alto-falante.
+                </span>
+              </div>
+            )}
+            {timingAdvice && !data.calibrationMs && (
               <div className="reward">
                 <Icon name="timer" />
                 <span style={{ flex: 1 }}>{timingAdvice} A calibração pode ajudar.</span>

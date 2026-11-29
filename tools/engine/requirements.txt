@@ -1,0 +1,8 @@
+# Motor de interpretação musical (análise fora da partida). Python 3.11+ e FFmpeg no sistema.
+numpy>=2.0
+scipy>=1.13
+librosa>=0.11      # ISC: onsets, espectro, pYIN (altura)
+soundfile>=0.12
+onnxruntime>=1.18  # MIT: separação MDX-Net (KUIELab, MIT) quando o Demucs não está disponível
+# Separação Demucs (MIT, recomendada), com PyTorch para CPU:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install demucs==4.0.1

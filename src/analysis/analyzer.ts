@@ -11,7 +11,10 @@ export const ANALYZER_VERSION = '2.1.0';
 export type Band = 'low' | 'mid' | 'high';
 
 /** Tipo estimado do evento musical. */
-export type EventKind = 'kick' | 'snare' | 'hihat' | 'cymbal' | 'bass' | 'melodic' | 'other';
+export type EventKind = 'kick' | 'snare' | 'hihat' | 'cymbal' | 'bass' | 'melodic' | 'vocal' | 'other';
+
+/** De qual faixa o evento veio (motor com separação de faixas); 'mix' = análise da mistura inteira. */
+export type EventSource = 'mix' | 'drums' | 'bass' | 'vocals' | 'other';
 
 export interface Onset {
   t: number;          // segundos (instante do ataque)
@@ -34,6 +37,18 @@ export interface Onset {
   beat?: number;
   grid?: 1 | 2 | 3 | 4 | 8 | 0;
   gridErrMs?: number;
+  /** Faixa de origem (motor com separação). */
+  source?: EventSource;
+  /** Fim real do som (s), quando medido (voz e instrumentos sustentados). */
+  end?: number;
+  /** Altura (MIDI) medida por pYIN, quando há. */
+  pitch?: number;
+  /** Som sustentado de verdade (vogal segurada, nota longa estável): vira nota longa até `end`. */
+  held?: boolean;
+  /** Parte de uma virada de bateria / sequência rápida de sílabas / riff ou arpejo. */
+  fill?: boolean;
+  fast?: boolean;
+  seq?: 'riff' | 'arpejo';
 }
 
 export interface Analysis {
@@ -415,6 +430,19 @@ function classify(o: Onset, p: { low: number; mid: number; high: number; flat: n
 }
 
 /** Posição em batidas (fracionária) dada a lista de batidas detectadas, extrapolando nas pontas. */
+/** Posição de um instante na grade de batidas: batida (fracionária), subdivisão mais próxima e distância. */
+export function gridInfo(beats: number[], t: number): { beat: number; grid: 0 | 1 | 2 | 3 | 4 | 8; gridErrMs: number } {
+  const b = timeToBeatLocal(beats, t);
+  const local = localBeatSeconds(beats, t);
+  let bestDiv: 0 | 1 | 2 | 3 | 4 | 8 = 0, bestErr = Infinity;
+  for (const div of [1, 2, 4, 3, 8] as const) {
+    const q = b * div;
+    const err = (Math.abs(q - Math.round(q)) / div) * local * 1000;
+    if (err < 20 && err < bestErr - (div >= 4 ? 6 : 0)) { bestErr = err; bestDiv = div; }
+  }
+  return { beat: b, grid: bestDiv, gridErrMs: bestDiv ? bestErr : Math.abs(b - Math.round(b)) * local * 1000 };
+}
+
 function timeToBeatLocal(beats: number[], t: number): number {
   const n = beats.length;
   if (n < 2) return 0;

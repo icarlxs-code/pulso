@@ -14,6 +14,7 @@ import { About } from '../screens/About';
 import { SongScreen } from '../screens/SongScreen';
 import { Upload } from '../screens/Upload';
 import { Audit } from '../screens/Audit';
+import { ChartEditor } from '../screens/ChartEditor';
 
 function render(route: Route) {
   switch (route.name) {
@@ -43,6 +44,8 @@ function render(route: Route) {
       return <Upload />;
     case 'audit':
       return <Audit />;
+    case 'editor':
+      return <ChartEditor />;
   }
 }
 

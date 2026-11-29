@@ -48,3 +48,6 @@ npm run build        # dist/ estático (pode ir para qualquer hospedagem de arqu
 - `docs/audio-and-charts.md`: áudio, sincronia, formato e pipeline de charts
 - `docs/flows.md`: diagramas de fluxo
 - `docs/qa-report.md`: testes, medições, diferenças para a referência, limitações e próximos passos
+- `docs/auditoria-motor-musical.md`: motor de interpretação musical (faixas, voz, decisão aprendida, toque, sincronia, editor)
+- `docs/qualidade/relatorio-motor.md`: qualidade dos charts medida contra charts profissionais, por música
+- `tools/engine/`: motor de análise por faixas (Python) e treino do motor de decisão

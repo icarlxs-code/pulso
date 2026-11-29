@@ -17,8 +17,10 @@ import { timeToBeat } from '../game/engine/timing';
 import { thumbRepair, THUMB_RULES } from '../game/engine/thumbs';
 import { ANALYZER_VERSION } from './analyzer';
 import type { Analysis, Onset } from './analyzer';
+// (Onset.source/held/end/fill vêm do motor de faixas; sem ele, a análise da mistura funciona como antes)
 
 import { GENERATOR_VERSION } from './version';
+import { PESOS } from './pesos';
 
 interface Level {
   /** Teclas por segundo na energia média da música. */
@@ -114,7 +116,71 @@ function hash01(t: number, salt: number): number {
 }
 
 const GRID_W: Record<number, number> = { 1: 0.5, 2: 0.32, 4: 0.12, 3: 0.12, 8: 0, 0: -0.3 };
-const KIND_W: Record<string, number> = { kick: 0.22, snare: 0.22, melodic: 0.2, bass: 0.1, cymbal: 0.1, hihat: -0.12, other: 0 };
+/** Características de cada ataque para o motor de decisão aprendido (mesma ordem dos pesos). */
+export const FEATURES = [
+  'bias', 'forca', 'confianca', 'forca2',
+  'f_mix', 'f_drums', 'f_bass', 'f_vocals', 'f_other',
+  'k_kick', 'k_snare', 'k_hihat', 'k_cymbal', 'k_bass', 'k_melodic', 'k_vocal', 'k_other',
+  'g_1', 'g_2', 'g_4', 'g_3', 'g_8', 'g_0',
+  'tempo1', 'contratempo_caixa', 'sustentado', 'virada', 'rapida', 'sequencia',
+  'parte_voz', 'parte_outros', 'parte_bateria', 'parte_baixo',
+  'energia', 'duracao', 'juntos',
+] as const;
+
+export interface FeatureCtx {
+  pos: number;
+  share: Record<string, number>;
+  energy: number;
+  together: number;
+}
+
+export function features(o: Onset, c: FeatureCtx): number[] {
+  const src = o.source ?? 'mix';
+  const k = o.kind ?? 'other';
+  const g = o.grid ?? 0;
+  const st = o.strength;
+  return [
+    1, st, o.confidence ?? 0.5, st * st,
+    +(src === 'mix'), +(src === 'drums'), +(src === 'bass'), +(src === 'vocals'), +(src === 'other'),
+    +(k === 'kick'), +(k === 'snare'), +(k === 'hihat'), +(k === 'cymbal'), +(k === 'bass'), +(k === 'melodic'), +(k === 'vocal'), +(k === 'other'),
+    +(g === 1), +(g === 2), +(g === 4), +(g === 3), +(g === 8), +(g === 0),
+    +(g === 1 && c.pos === 0), +(g === 1 && (c.pos === 1 || c.pos === 3) && k === 'snare'),
+    +!!o.held, +!!o.fill, +!!o.fast, +!!o.seq,
+    c.share.vocals ?? 0, c.share.other ?? 0, c.share.drums ?? 0, c.share.bass ?? 0,
+    c.energy, Math.min(2, o.sustain || (o.end !== undefined ? o.end - o.t : 0)), Math.min(4, c.together),
+  ];
+}
+
+function shares(list: Onset[]): Record<string, number> {
+  const sum: Record<string, number> = { vocals: 0, other: 0, drums: 0, bass: 0, mix: 0 };
+  for (const o of list) sum[o.source ?? 'mix'] += o.strength;
+  const tot = Object.values(sum).reduce((x, y) => x + y, 0) + 1e-9;
+  for (const k in sum) sum[k] /= tot;
+  return sum;
+}
+
+const KIND_W: Record<string, number> = { kick: 0.22, snare: 0.22, vocal: 0.26, melodic: 0.2, bass: 0.1, cymbal: 0.1, hihat: -0.12, other: 0 };
+
+/**
+ * Quem conduz cada compasso (só com o motor de faixas): a voz quando ela canta, senão o instrumento que faz
+ * riff/arpejo/melodia; a bateria é sempre a base. Devolve o bônus de cada fonte no compasso.
+ */
+function foreground(list: Onset[]): Record<string, number> {
+  const sum: Record<string, number> = { vocals: 0, other: 0, drums: 0, bass: 0 };
+  let seq = false, fill = false;
+  for (const o of list) {
+    if (o.source && o.source !== 'mix') sum[o.source] += o.strength;
+    if (o.seq) seq = true;
+    if (o.fill) fill = true;
+  }
+  const tot = sum.vocals + sum.other + sum.drums + sum.bass + 1e-9;
+  const b: Record<string, number> = { vocals: 0, other: 0, drums: 0.12, bass: 0 };
+  if (sum.vocals / tot >= 0.22) b.vocals = 0.32;
+  else if (sum.other / tot >= 0.2 || seq) b.other = 0.28;
+  else b.bass = 0.12;
+  if (fill) b.drums = 0.3;
+  return b;
+}
 
 export function generateChart(a: Analysis, d: Difficulty, songId: string): RawChart {
   const P0 = PROFILES[d];
@@ -187,19 +253,71 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
   // ---------------- candidatos com pontuação musical
   type C = { o: Onset; score: number };
   const byBar = new Map<number, C[]>();
+  // bônus de quem conduz cada compasso (motor de faixas)
+  const fgByBar = new Map<number, Record<string, number>>();
+  const shareByBar = new Map<number, Record<string, number>>();
+  const motorPath = a.onsets.some((o) => o.source && o.source !== 'mix');
+  {
+    const groups = new Map<number, Onset[]>();
+    for (const o of a.onsets) {
+      const k = barOf(o.t);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k)!.push(o);
+    }
+    for (const [k, list] of groups) {
+      shareByBar.set(k, shares(list));
+      if (motorPath) fgByBar.set(k, foreground(list));
+    }
+  }
+  const learned = motorPath ? PESOS.motor : PESOS.mistura;
+  const allT = a.onsets.map((o) => o.t);
+  const together = (t: number) => {
+    let n = 0;
+    for (let i = lowerBound(allT, t - 0.04); i < allT.length && allT[i] <= t + 0.04; i++) n++;
+    return n - 1;
+  };
+  const eAll = [...a.energy].sort((x, y) => x - y);
+  const eRefAll = eAll[Math.floor(eAll.length * 0.85)] || 1;
+  const featCtx = (o: Onset): FeatureCtx => ({
+    pos: beatInBar(o.t),
+    share: shareByBar.get(barOf(o.t)) ?? {},
+    energy: Math.min(1.2, Math.max(0.45, (energyAt(o.t - 1) + energyAt(o.t) + energyAt(o.t + 1)) / 3 / eRefAll)),
+    together: together(o.t),
+  });
   for (const o of a.onsets) {
     if (o.t < start || o.t > end - 0.4) continue;
     if (stageTimes.some((s) => o.t > s - clear && o.t < s + 0.18)) continue;
     const lvl = P.levels[Math.min(P.levels.length - 1, stageOf(o.t))];
     const drum = o.kind === 'kick' || o.kind === 'snare';
+    if (learned) {
+      // motor de decisão aprendido: a nota vale pelo quanto um designer de charts a escolheria; as
+      // subdivisões da fase continuam mandando (fora delas, penalidade forte)
+      const g = o.grid ?? 0;
+      const inDivs = relaxed || lvl.divs.includes(g) || (g === 8 && lvl.divs.includes(4)) || (o.kind === 'vocal' && g === 0) || !!o.fill;
+      const f = features(o, featCtx(o));
+      let score = 0;
+      for (let k = 0; k < f.length; k++) score += f[k] * (learned[k] ?? 0);
+      if (!inDivs) score -= 1.5;
+      const bar = barOf(o.t);
+      if (!byBar.has(bar)) byBar.set(bar, []);
+      byBar.get(bar)!.push({ o, score });
+      continue;
+    }
     if (o.strength < P.threshold * (drum ? 0.7 : 1)) continue;
     const g = o.grid ?? 0;
+    // a voz não é quantizada: sílaba fora da grade vale se for clara; virada de bateria vale em semicolcheia
+    const vocalFree = o.kind === 'vocal' && (o.confidence ?? 0) >= 0.5;
     if (!relaxed) {
-      const ok = lvl.divs.includes(g) || (g === 8 && lvl.divs.includes(4)) || (g === 0 && o.strength > 0.8 && lvl.divs.includes(4));
+      const ok = lvl.divs.includes(g) || (g === 8 && lvl.divs.includes(4)) || (g === 0 && o.strength > 0.8 && lvl.divs.includes(4))
+        || (o.fill && g !== 0) || (vocalFree && (g === 0 || g === 4 || g === 8 || lvl.divs.includes(g)));
       if (!ok) continue;
     }
     const pos = beatInBar(o.t);
-    let score = o.strength + (relaxed ? 0 : GRID_W[g] ?? 0) + (KIND_W[o.kind ?? 'other'] ?? 0) + 0.1 * (o.confidence ?? 0.5);
+    const gridW = relaxed ? 0 : vocalFree && g === 0 ? -0.05 : GRID_W[g] ?? 0;
+    let score = o.strength + gridW + (KIND_W[o.kind ?? 'other'] ?? 0) + 0.1 * (o.confidence ?? 0.5);
+    const fg = fgByBar.get(barOf(o.t));
+    if (fg && o.source) score += fg[o.source] ?? 0;
+    if (o.held) score += 0.12;
     if (!relaxed && g === 1 && pos === 0) score += 0.15;
     if (!relaxed && g === 1 && (pos === 1 || pos === 3) && o.kind === 'snare') score += 0.1;
     if (o.sustain >= P.holdMinS && o.kind === 'melodic') score += 0.1;
@@ -328,8 +446,10 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     }
     // nota longa? (som sustentado: voz, sintetizador, nota esticada)
     let holdLen = 0;
-    if (o.sustain >= P.holdMinS && o.kind !== 'hihat' && o.kind !== 'cymbal' && hash01(t, 1) < P.holdRate) {
-      holdLen = Math.min(o.sustain - 0.05, 3);
+    // som sustentado medido (motor de faixas): a nota longa vai até o fim real do som
+    const measured = o.held && o.end !== undefined;
+    if (o.sustain >= P.holdMinS && o.kind !== 'hihat' && o.kind !== 'cymbal' && (measured || hash01(t, 1) < P.holdRate)) {
+      holdLen = Math.min(measured ? o.end! - t : o.sustain - 0.05, measured ? 4 : 3);
       if (d === 'normal') holdLen = Math.min(holdLen, next - t - 0.35);
       else {
         // termina antes de um trecho que precise dos dois polegares seguidos
@@ -511,6 +631,60 @@ export function chooseEnd(a: Analysis): number {
     if (sc < bestSc) { bestSc = sc; best = t; }
   }
   return best;
+}
+
+function lowerBound(arr: number[], v: number): number {
+  let lo = 0, hi = arr.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (arr[m] < v) lo = m + 1;
+    else hi = m;
+  }
+  return lo;
+}
+
+/**
+ * Para treinar o motor de decisão: características de todos os ataques no trecho tocado da dificuldade,
+ * com a fase de cada um (mesmo cálculo do gerador).
+ */
+export function candidateFeatures(a: Analysis): { t: number; f: number[] }[] {
+  const beats = a.beats?.length ? a.beats : [];
+  const beatIdx = (t: number): number => {
+    if (beats.length < 2) return (t - a.offset) / (60 / a.bpm);
+    let lo = 0, hi = beats.length - 1;
+    if (t <= beats[0]) return (t - beats[0]) / (beats[1] - beats[0]);
+    if (t >= beats[hi]) return hi + (t - beats[hi]) / (beats[hi] - beats[hi - 1]);
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (beats[m] <= t) lo = m;
+      else hi = m;
+    }
+    return lo + (t - beats[lo]) / (beats[lo + 1] - beats[lo]);
+  };
+  const phaseW = [0, 0, 0, 0];
+  for (const o of a.onsets) if (o.grid === 1 && (o.kind === 'kick' || o.kind === 'bass')) phaseW[((Math.round(beatIdx(o.t)) % 4) + 4) % 4] += o.strength;
+  const phase = phaseW.indexOf(Math.max(...phaseW));
+  const barOf = (t: number) => Math.floor((beatIdx(t) - phase + 0.02) / 4);
+  const groups = new Map<number, Onset[]>();
+  for (const o of a.onsets) {
+    const k = barOf(o.t);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(o);
+  }
+  const sh = new Map([...groups].map(([k, l]) => [k, shares(l)]));
+  const energyAt = (t: number) => a.energy[Math.min(a.energy.length - 1, Math.max(0, Math.floor(t)))] ?? 0.5;
+  const sorted = [...a.energy].sort((x, y) => x - y);
+  const eRef = sorted[Math.floor(sorted.length * 0.85)] || 1;
+  const allT = a.onsets.map((o) => o.t);
+  return a.onsets.map((o) => {
+    let n = 0;
+    for (let i = lowerBound(allT, o.t - 0.04); i < allT.length && allT[i] <= o.t + 0.04; i++) n++;
+    const e = (energyAt(o.t - 1) + energyAt(o.t) + energyAt(o.t + 1)) / 3 / eRef;
+    return {
+      t: o.t,
+      f: features(o, { pos: ((Math.round(beatIdx(o.t)) - phase) % 4 + 4) % 4, share: sh.get(barOf(o.t)) ?? {}, energy: Math.min(1.2, Math.max(0.45, e)), together: n - 1 }),
+    };
+  });
 }
 
 function occupied(n: RawNote): number[] {

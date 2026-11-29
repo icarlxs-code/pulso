@@ -9,6 +9,8 @@ export interface ResultsData {
   stats: AttemptStats;
   summary: ResultSummary;
   autoplay: boolean;
+  /** Ajuste fino automático da latência aplicado depois desta partida (ms). */
+  calibrationMs?: number;
 }
 
 export type Route =
@@ -24,7 +26,8 @@ export type Route =
   | { name: 'calibration' }
   | { name: 'about' }
   | { name: 'upload' }
-  | { name: 'audit' };
+  | { name: 'audit' }
+  | { name: 'editor' };
 
 interface NavState {
   stack: Route[];

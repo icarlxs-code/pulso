@@ -79,3 +79,8 @@ export async function updateRemoteCharts(id: string, charts: Record<string, RawC
   const { error } = await sb.from('songs').update({ charts }).eq('id', id);
   if (error) throw error;
 }
+
+/** Endereço público da análise do motor de faixas de uma música (gerada no servidor; pode não existir). */
+export function motorAnalysisUrl(id: string): string {
+  return publicUrl(`${id}/analise.json`);
+}

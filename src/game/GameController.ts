@@ -54,6 +54,8 @@ export interface FinishInfo {
   chartVersion: string;
   playedSeconds: number;
   autoplay: boolean;
+  /** Desvios (ms) dos toques e cabeças de nota longa acertados, para o ajuste fino da latência. */
+  tapDeltasMs: number[];
 }
 
 export interface GameCallbacks {
@@ -89,7 +91,7 @@ export class GameController {
   private fx: PostFX | null = null;
   private failT: number | null = null;
   /** Registro por nota da última partida (para a auditoria): instante esperado, real e diferença. */
-  readonly hitLog: { id: string; expected: number; actual: number; deltaMs: number; judgment: string; part: string }[] = [];
+  readonly hitLog: { id: string; expected: number; actual: number; deltaMs: number; judgment: string; part: string; kind?: string }[] = [];
   // resolução adaptativa: mede o intervalo entre quadros e baixa a densidade se não sustentar 60 fps
   private quality = 0;
   private qualityAt = 0;
@@ -501,7 +503,7 @@ export class GameController {
     for (const e of events) {
       if (e.type === 'judge') {
         this.hitLog.push({
-          id: e.note.id, part: e.part, judgment: e.judgment, deltaMs: e.deltaMs,
+          id: e.note.id, part: e.part, kind: e.note.kind, judgment: e.judgment, deltaMs: e.deltaMs,
           expected: e.t - e.deltaMs / 1000, actual: e.t,
         });
       }
@@ -546,6 +548,7 @@ export class GameController {
       chartVersion: this.chart!.version,
       playedSeconds: this.lastSongT,
       autoplay: !!this.setup.autoplay,
+      tapDeltasMs: this.hitLog.filter((h) => h.judgment !== 'miss' && h.part !== 'tail' && (h.kind === 'tap' || h.kind === 'hold' || h.kind === 'stage')).map((h) => h.deltaMs),
     };
     // tempo da transição "MÚSICA COMPLETA" (a música segue tocando até o fim)
     this.finishTimer = window.setTimeout(() => {

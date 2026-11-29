@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { back, navigate, onBack } from '../app/nav';
-import { audio, getState, recordAbandon, recordResult, syncCalibrationForRoute, upgradeSongCharts, useApp } from '../app/store';
+import { audio, autoCalibrateFromMatch, getState, recordAbandon, recordResult, syncCalibrationForRoute, upgradeSongCharts, useApp } from '../app/store';
 import { GameController, type FinishInfo, type GamePhase } from '../game/GameController';
 import { DIFFICULTY_RULES } from '../game/engine/rules';
 import type { Difficulty, NoteKind } from '../game/engine/types';
@@ -68,12 +68,13 @@ export function Game({
         playedSeconds: info.playedSeconds,
         autoplay: info.autoplay,
       });
+      const calibrationMs = info.autoplay || tutorial ? 0 : await autoCalibrateFromMatch(info.tapDeltasMs).catch(() => 0);
       navigate(
-        { name: 'results', data: { songId: song.id, difficulty, stats: info.stats, summary, autoplay: info.autoplay } },
+        { name: 'results', data: { songId: song.id, difficulty, stats: info.stats, summary, autoplay: info.autoplay, calibrationMs } },
         { replace: true },
       );
     },
-    [song, difficulty],
+    [song, difficulty, tutorial],
   );
 
   useEffect(() => {

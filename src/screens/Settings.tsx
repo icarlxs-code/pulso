@@ -65,6 +65,14 @@ export function SettingsScreen() {
           </span>
           <Icon name="next" />
         </button>
+        <button type="button" className="row-link" onClick={() => navigate({ name: 'editor' })}>
+          <span>
+            Editor de charts
+            <br />
+            <small className="prose">Corrija notas à mão: faixas de voz, bateria, baixo e instrumentos, durações e sincronia</small>
+          </span>
+          <Icon name="next" />
+        </button>
         <Slider
           label="Ajuste do som (julgamento)"
           value={s.offsetMs}
@@ -82,6 +90,12 @@ export function SettingsScreen() {
           step={1}
           format={(v) => `${v > 0 ? '+' : ''}${v} ms`}
           onChange={(v) => void updateSettings({ visualOffsetMs: Math.round(v) })}
+        />
+        <Toggle
+          label="Ajuste fino automático"
+          description="Depois de cada partida, corrige o ajuste do som pelos seus toques (só quando o desvio é consistente)"
+          checked={s.autoCalibrate !== false}
+          onChange={(v) => void updateSettings({ autoCalibrate: v })}
         />
       </div>
 

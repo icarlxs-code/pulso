@@ -104,3 +104,19 @@ describe('julgamento independente da cadência de quadros', () => {
     expect(base.stats.early + base.stats.late).toBeGreaterThan(0);
   });
 });
+
+describe('ajuste fino automático da latência', async () => {
+  const { autoAdjust } = await import('../../src/game/calibration');
+  it('corrige metade de um desvio consistente, sem passar de 25 ms', () => {
+    const late = Array.from({ length: 60 }, (_, i) => 30 + ((i * 7) % 11) - 5);
+    expect(autoAdjust(late)).toBe(15);
+    const veryLate = late.map((v) => v + 80);
+    expect(autoAdjust(veryLate)).toBe(25);
+    expect(autoAdjust(late.map((v) => -v))).toBe(-15);
+  });
+  it('não mexe com poucos toques, desvio pequeno ou toques espalhados', () => {
+    expect(autoAdjust(Array.from({ length: 20 }, () => 30))).toBe(0);
+    expect(autoAdjust(Array.from({ length: 60 }, (_, i) => (i % 2 ? 4 : -3)))).toBe(0);
+    expect(autoAdjust(Array.from({ length: 60 }, (_, i) => (i % 2 ? 120 : -100) + 10))).toBe(0);
+  });
+});
