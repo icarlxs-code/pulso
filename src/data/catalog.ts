@@ -22,6 +22,8 @@ export interface SongMeta {
   charts: Record<Difficulty, { file: string; notes: number; version: string }>;
   license: { status: string; type: string; notes: string };
   credits: string;
+  /** Música enviada pelo jogador: tudo fica no aparelho. */
+  local?: { audioUrl: string; coverUrl: string; charts: Record<Difficulty, RawChart> };
 }
 
 const BASE = `${import.meta.env.BASE_URL}songs/`;
@@ -52,12 +54,21 @@ export function songFile(song: SongMeta, file: string): string {
 }
 
 export function coverUrl(song: SongMeta): string {
-  return songFile(song, song.cover);
+  return song.local ? song.local.coverUrl : songFile(song, song.cover);
+}
+
+export function audioUrl(song: SongMeta): string {
+  return song.local ? song.local.audioUrl : songFile(song, song.audio.file);
 }
 
 export function loadChart(song: SongMeta, difficulty: Difficulty): Promise<Chart> {
   const key = `${song.id}/${difficulty}`;
   let p = charts.get(key);
+  if (!p && song.local) {
+    const raw = song.local.charts[difficulty];
+    p = Promise.resolve().then(() => parseChart(raw));
+    charts.set(key, p);
+  }
   if (!p) {
     p = fetch(songFile(song, song.charts[difficulty].file))
       .then((r) => {

@@ -12,6 +12,7 @@ import { SettingsScreen } from '../screens/Settings';
 import { Calibration } from '../screens/Calibration';
 import { About } from '../screens/About';
 import { SongScreen } from '../screens/SongScreen';
+import { Upload } from '../screens/Upload';
 
 function render(route: Route) {
   switch (route.name) {
@@ -37,6 +38,8 @@ function render(route: Route) {
       return <Calibration />;
     case 'about':
       return <About />;
+    case 'upload':
+      return <Upload />;
   }
 }
 

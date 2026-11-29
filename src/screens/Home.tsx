@@ -89,6 +89,10 @@ export function Home() {
           <Icon name="music" />
           Coleção
         </button>
+        <button type="button" className="tile-btn tile-btn--accent" onClick={() => navigate({ name: 'upload' })}>
+          <Icon name="download" style={{ transform: 'rotate(180deg)' }} />
+          Enviar música
+        </button>
         <button type="button" className="tile-btn" onClick={() => navigate({ name: 'profile' })}>
           <Icon name="trophy" />
           Perfil

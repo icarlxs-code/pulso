@@ -13,7 +13,7 @@ import {
   type Settings,
 } from '../data/model';
 import { abandonedAttempt, applyResult, type ApplyInput, type ResultSummary } from '../data/progression';
-import { MemoryStorage, openStorage, type Storage } from '../data/storage/storage';
+import { MemoryStorage, openStorage, type Storage, type UserSongRecord } from '../data/storage/storage';
 import { AudioEngine } from '../game/audio/AudioEngine';
 import type { AttemptStats, Difficulty } from '../game/engine/types';
 
@@ -83,13 +83,48 @@ export async function boot(): Promise<void> {
   setState({ status: 'ready' });
 }
 
+let userSongs: SongMeta[] = [];
+let userLoaded = false;
+
+function toMeta(r: UserSongRecord): SongMeta {
+  return {
+    ...(r.meta as unknown as SongMeta),
+    local: { audioUrl: URL.createObjectURL(r.audio), coverUrl: r.cover, charts: r.charts as never },
+  };
+}
+
 export async function refreshCatalog(): Promise<void> {
+  if (!userLoaded) {
+    userLoaded = true;
+    try {
+      userSongs = (await storage.listSongs()).sort((a, b) => b.createdAt - a.createdAt).map(toMeta);
+    } catch {
+      userSongs = [];
+    }
+  }
   try {
     const catalog = await loadCatalog(true);
-    setState({ catalog, catalogError: null });
+    setState({ catalog: [...userSongs, ...catalog], catalogError: null });
   } catch (e) {
-    setState({ catalogError: (e as Error).message });
+    setState({ catalog: userSongs, catalogError: userSongs.length ? null : (e as Error).message });
   }
+}
+
+/** Salva uma música enviada pelo jogador e a coloca no topo da coleção. */
+export async function addUserSong(rec: UserSongRecord): Promise<SongMeta> {
+  await storage.putSong(rec);
+  const meta = toMeta(rec);
+  userSongs = [meta, ...userSongs.filter((s) => s.id !== rec.id)];
+  setState({ catalog: [meta, ...state.catalog.filter((s) => s.id !== rec.id)] });
+  return meta;
+}
+
+export async function removeUserSong(id: string): Promise<void> {
+  await storage.deleteSong(id);
+  const s = userSongs.find((x) => x.id === id);
+  if (s?.local) URL.revokeObjectURL(s.local.audioUrl);
+  userSongs = userSongs.filter((x) => x.id !== id);
+  setState({ catalog: state.catalog.filter((x) => x.id !== id) });
 }
 
 function applyMotionClass(on: boolean): void {

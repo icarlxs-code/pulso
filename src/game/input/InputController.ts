@@ -18,6 +18,9 @@ export interface InputOptions {
   /** Chamado em qualquer toque (ex.: "toque para começar"). Se retornar true, o toque não vai para o jogo. */
   onAnyDown?(): boolean;
   haptics?(): boolean;
+  /** Realce visual imediato ao encostar/soltar (antes de qualquer julgamento). */
+  onPress?(laneX: number): void;
+  onRelease?(laneX: number): void;
 }
 
 const LANE_KEYS: Record<string, number> = {
@@ -109,7 +112,9 @@ export class InputController {
     this.recognizer.setMinDistance(this.opts.flickDistance());
     this.recognizer.down(ev.pointerId, x, y, ev.timeStamp);
     this.active.add(ev.pointerId);
-    this.target.pointerDown(ev.pointerId, t, this.opts.laneXAt(x, y));
+    const laneX = this.opts.laneXAt(x, y);
+    this.opts.onPress?.(laneX);
+    this.target.pointerDown(ev.pointerId, t, laneX);
     if (this.opts.haptics?.() && 'vibrate' in navigator) navigator.vibrate?.(6);
   };
 
@@ -134,6 +139,7 @@ export class InputController {
     const [x, y] = this.local(ev);
     const f = this.recognizer.up(ev.pointerId, x, y, ev.timeStamp);
     if (f) this.target.flick(ev.pointerId, this.opts.toSongTime(f.t), f.angle);
+    this.opts.onRelease?.(this.opts.laneXAt(x, y));
     this.target.pointerUp(ev.pointerId, this.opts.toSongTime(ev.timeStamp), this.opts.laneXAt(x, y));
   };
 
@@ -153,6 +159,7 @@ export class InputController {
       const id = 900 + lane;
       if (this.keysHeld.includes(id)) return;
       this.keysHeld.push(id);
+      this.opts.onPress?.(lane);
       this.target.pointerDown(id, t, lane);
     } else if (angle !== undefined) {
       const held = this.keysHeld[this.keysHeld.length - 1];
@@ -165,6 +172,7 @@ export class InputController {
     if (lane === undefined || !this.target) return;
     const id = 900 + lane;
     this.keysHeld = this.keysHeld.filter((k) => k !== id);
+    this.opts.onRelease?.(lane);
     if (this.enabled) this.target.pointerUp(id, this.opts.toSongTime(ev.timeStamp), lane);
   };
 }

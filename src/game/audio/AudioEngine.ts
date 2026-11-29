@@ -114,7 +114,7 @@ export class AudioEngine {
     } catch {
       throw new AudioLoadError('O áudio não pôde ser decodificado neste aparelho', 'decode');
     }
-    const shift = detectDecoderShift(buffer, expectedFirstSound);
+    const shift = expectedFirstSound < 0 ? 0 : detectDecoderShift(buffer, expectedFirstSound);
     this.track = { buffer, decoderShift: shift };
     return this.track;
   }

@@ -1,0 +1,283 @@
+import { useEffect, useRef, useState } from 'react';
+import { back, navigate } from '../app/nav';
+import { addUserSong, audio } from '../app/store';
+import type { RawChart } from '../game/engine/chart';
+import type { Difficulty } from '../game/engine/types';
+import { Button, ScreenHeader } from '../ui/components';
+import { Icon } from '../ui/icons';
+
+type LiveOnset = { t: number; band: 'low' | 'mid' | 'high'; s: number; sus: number };
+type Phase = 'idle' | 'decoding' | 'analyzing' | 'saving' | 'done' | 'error';
+
+const BAND_COLOR = { low: '#f472b6', mid: '#22d3ee', high: '#fde047' } as const;
+const BAND_ROW = { low: 0.78, mid: 0.5, high: 0.22 } as const;
+
+function hashHue(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h % 360;
+}
+
+function hsl(h: number, s: number, l: number): string {
+  // converte para #rrggbb (os temas usam hex)
+  const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const c = l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(c * 255).toString(16).padStart(2, '0');
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+
+/** Capa gerada para a música enviada: gradiente do tema, anéis de disco e a onda real da música. */
+function makeCover(peaks: Float32Array, hue: number): string {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  const grd = g.createRadialGradient(S / 2, S * 0.6, 0, S / 2, S * 0.6, S * 0.75);
+  grd.addColorStop(0, hsl(hue, 75, 45));
+  grd.addColorStop(1, hsl(hue, 60, 10));
+  g.fillStyle = grd;
+  g.fillRect(0, 0, S, S);
+  g.strokeStyle = 'rgba(255,255,255,0.12)';
+  for (let r = 30; r < S; r += 34) {
+    g.beginPath();
+    g.arc(S / 2, S * 0.6, r, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.fillStyle = hsl((hue + 30) % 360, 90, 75);
+  const n = 64;
+  for (let i = 0; i < n; i++) {
+    const v = peaks[Math.floor((i / n) * peaks.length)] ?? 0;
+    const h = 20 + v * S * 0.45;
+    g.fillRect(S * 0.08 + (i * S * 0.84) / n, S * 0.5 - h / 2, (S * 0.84) / n - 3, h);
+  }
+  return c.toDataURL('image/webp', 0.85);
+}
+
+/** Envio de música: decodifica, analisa no Web Worker mostrando as notas ao vivo e salva no aparelho. */
+export function Upload() {
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [stage, setStage] = useState('');
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState('');
+  const [name, setName] = useState('');
+  const [result, setResult] = useState<{ id: string; bpm: number; counts: Record<Difficulty, number>; steady: boolean } | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const peaksRef = useRef<Float32Array | null>(null);
+  const onsetsRef = useRef<LiveOnset[]>([]);
+  const durRef = useRef(1);
+  const progRef = useRef(0);
+  const workerRef = useRef<Worker | null>(null);
+
+  useEffect(() => () => workerRef.current?.terminate(), []);
+
+  // desenho ao vivo: forma de onda + ataques encontrados em 3 faixas
+  useEffect(() => {
+    let raf = 0;
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      const c = canvasRef.current;
+      if (!c) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const W = c.clientWidth, H = c.clientHeight;
+      if (c.width !== Math.round(W * dpr)) {
+        c.width = Math.round(W * dpr);
+        c.height = Math.round(H * dpr);
+      }
+      const g = c.getContext('2d')!;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, W, H);
+      const peaks = peaksRef.current;
+      if (peaks) {
+        g.fillStyle = 'rgba(255,255,255,0.14)';
+        for (let i = 0; i < peaks.length; i++) {
+          const x = (i / peaks.length) * W;
+          const h = Math.max(1, peaks[i] * H * 0.9);
+          g.fillRect(x, H / 2 - h / 2, Math.max(1, W / peaks.length - 0.5), h);
+        }
+      }
+      const scan = progRef.current * W;
+      for (const o of onsetsRef.current) {
+        const x = (o.t / durRef.current) * W;
+        if (x > scan + 1) continue;
+        const y = BAND_ROW[o.band] * H;
+        g.fillStyle = BAND_COLOR[o.band];
+        g.globalAlpha = 0.35 + 0.65 * o.s;
+        const w = o.sus >= 0.45 ? Math.max(3, (o.sus / durRef.current) * W) : 3;
+        g.fillRect(x, y - 3, w, 6);
+      }
+      g.globalAlpha = 1;
+      if (progRef.current > 0 && progRef.current < 1) {
+        g.fillStyle = '#ffffff';
+        g.fillRect(scan, 0, 2, H);
+      }
+    };
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const pick = async (file: File) => {
+    setError('');
+    setResult(null);
+    setName(file.name.replace(/\.[^.]+$/, ''));
+    onsetsRef.current = [];
+    progRef.current = 0;
+    setPhase('decoding');
+    setStage('Abrindo a música…');
+    setProgress(0.02);
+    try {
+      const ctx = await audio.ensure();
+      const bytes = await file.arrayBuffer();
+      let buf: AudioBuffer;
+      try {
+        buf = await ctx.decodeAudioData(bytes.slice(0));
+      } catch {
+        throw new Error('Este formato de áudio não abriu neste aparelho. Tente MP3, M4A ou WAV.');
+      }
+      if (buf.duration < 20) throw new Error('A música precisa ter pelo menos 20 segundos.');
+      const n = buf.length;
+      const mono = new Float32Array(n);
+      for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+        const d = buf.getChannelData(ch);
+        for (let i = 0; i < n; i++) mono[i] += d[i] / buf.numberOfChannels;
+      }
+      const cols = 360;
+      const peaks = new Float32Array(cols);
+      const step = Math.floor(n / cols);
+      let pmax = 1e-9;
+      for (let c2 = 0; c2 < cols; c2++) {
+        let m = 0;
+        for (let i = c2 * step; i < (c2 + 1) * step; i += 32) m = Math.max(m, Math.abs(mono[i]));
+        peaks[c2] = m;
+        pmax = Math.max(pmax, m);
+      }
+      for (let c2 = 0; c2 < cols; c2++) peaks[c2] /= pmax;
+      peaksRef.current = peaks;
+      durRef.current = buf.duration;
+      setPhase('analyzing');
+      const id = `minha-${Date.now().toString(36)}`;
+      const worker = new Worker(new URL('../analysis/worker.ts', import.meta.url), { type: 'module' });
+      workerRef.current = worker;
+      const done = await new Promise<{ analysis: { bpm: number; offset: number; duration: number; firstSound: number; steady: boolean }; charts: Record<Difficulty, RawChart> }>((resolve, reject) => {
+        worker.onmessage = (e) => {
+          const m = e.data;
+          if (m.type === 'progress') {
+            setStage(m.stage);
+            setProgress(m.p);
+            progRef.current = Math.min(1, m.p / 0.6);
+            if (m.onsets) onsetsRef.current = m.onsets;
+          } else if (m.type === 'done') resolve(m);
+          else reject(new Error(m.message));
+        };
+        worker.onerror = () => reject(new Error('A análise falhou neste aparelho.'));
+        worker.postMessage({ pcm: mono, sampleRate: buf.sampleRate, id }, [mono.buffer]);
+      });
+      worker.terminate();
+      progRef.current = 1;
+      setPhase('saving');
+      setStage('Salvando no aparelho…');
+      const hue = hashHue(file.name);
+      const a = done.analysis;
+      const counts = { normal: done.charts.normal.notes.length, hard: done.charts.hard.notes.length, extreme: done.charts.extreme.notes.length };
+      const title = file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() || 'Minha música';
+      const meta = {
+        id,
+        title,
+        artist: 'Minha música',
+        genre: 'Importada',
+        bpm: Math.round(a.bpm * 100) / 100,
+        duration: a.duration,
+        offset: a.offset,
+        firstSound: a.firstSound,
+        description: `Notas criadas automaticamente a partir do áudio (${a.steady ? 'andamento constante' : 'andamento livre'}).`,
+        theme: { name: 'import', bg: hsl(hue, 60, 9), bg2: hsl(hue, 70, 38), accent: hsl(hue, 85, 65), hit: hsl((hue + 25) % 360, 90, 75), bar: hsl(hue, 80, 92), glow: hsl(hue, 90, 62) },
+        unlockStars: 0,
+        tutorial: false,
+        cover: 'cover',
+        audio: { file: file.name, codec: file.type || 'audio', bitrateKbps: 0, sampleRate: buf.sampleRate, channels: buf.numberOfChannels, bytes: file.size },
+        charts: {
+          normal: { file: '', notes: counts.normal, version: '1.0.0' },
+          hard: { file: '', notes: counts.hard, version: '1.0.0' },
+          extreme: { file: '', notes: counts.extreme, version: '1.0.0' },
+        },
+        license: { status: 'uso pessoal', type: 'Arquivo do próprio jogador', notes: 'Fica só neste aparelho.' },
+        credits: 'Arquivo do jogador',
+      };
+      await addUserSong({ id, meta, audio: file, charts: done.charts, cover: makeCover(peaks, hue), createdAt: Date.now() });
+      setResult({ id, bpm: a.bpm, counts, steady: a.steady });
+      setProgress(1);
+      setPhase('done');
+    } catch (e) {
+      setError((e as Error).message || 'Não foi possível analisar a música.');
+      setPhase('error');
+    }
+  };
+
+  const busy = phase === 'decoding' || phase === 'analyzing' || phase === 'saving';
+  return (
+    <main className="screen upload">
+      <ScreenHeader title="Enviar música" onBack={() => back()} />
+      <p className="prose">
+        Escolha uma música do seu aparelho. O Pulso escuta os graves, médios e agudos, encontra cada batida e cria as
+        notas nas três dificuldades. Sons esticados viram notas longas. A música fica só neste aparelho.
+      </p>
+      <label className={`pick${busy ? ' is-busy' : ''}`}>
+        <input
+          id="upload-file"
+          type="file"
+          accept="audio/*,video/mp4,.mp3,.m4a,.wav,.ogg,.aac,.flac"
+          disabled={busy}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void pick(f);
+          }}
+        />
+        <Icon name="music" size={28} />
+        <span>{busy ? 'Analisando…' : phase === 'done' ? 'Enviar outra música' : 'Escolher música'}</span>
+      </label>
+
+      {(phase !== 'idle' || name) && (
+        <section className="analysis card" aria-live="polite">
+          <div className="analysis__head">
+            <strong>{name}</strong>
+            <span>{Math.round(progress * 100)}%</span>
+          </div>
+          <canvas ref={canvasRef} className="analysis__canvas" aria-label="Notas encontradas na música" role="img" />
+          <div className="analysis__legend">
+            <span><i style={{ background: BAND_COLOR.high }} /> Agudos</span>
+            <span><i style={{ background: BAND_COLOR.mid }} /> Médios</span>
+            <span><i style={{ background: BAND_COLOR.low }} /> Graves</span>
+          </div>
+          <div className="pbar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
+            <div className="pbar__fill" style={{ width: `${progress * 100}%` }} />
+          </div>
+          <p className="prose" style={{ margin: 0 }}>{phase === 'error' ? '' : stage}</p>
+        </section>
+      )}
+      {phase === 'error' && (
+        <p className="banner" role="alert">
+          <Icon name="info" size={18} /> {error}
+        </p>
+      )}
+      {phase === 'done' && result && (
+        <section className="card upload__done">
+          <strong>Pronto para jogar</strong>
+          <span className="prose">
+            {result.bpm.toFixed(1)} BPM · Normal {result.counts.normal} · Difícil {result.counts.hard} · Extremo {result.counts.extreme} notas
+          </span>
+          <div className="actions-row">
+            <Button variant="secondary" onClick={() => navigate({ name: 'collection' }, { replace: true })}>
+              Coleção
+            </Button>
+            <Button icon="play" onClick={() => navigate({ name: 'song', songId: result.id }, { replace: true })}>
+              Jogar
+            </Button>
+          </div>
+        </section>
+      )}
+    </main>
+  );
+}

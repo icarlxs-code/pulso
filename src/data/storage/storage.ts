@@ -2,6 +2,16 @@
 // de dados do site). Interface pequena para poder trocar por um servidor sem mexer nas regras.
 import type { Attempt } from '../model';
 
+/** Música enviada pelo jogador (áudio original + charts gerados + metadados). */
+export interface UserSongRecord {
+  id: string;
+  meta: Record<string, unknown>;
+  audio: Blob;
+  charts: Record<string, unknown>;
+  cover: string;
+  createdAt: number;
+}
+
 export interface Storage {
   readonly kind: 'indexeddb' | 'memory';
   get<T>(key: string): Promise<T | undefined>;
@@ -10,10 +20,13 @@ export interface Storage {
   listAttempts(limit: number): Promise<Attempt[]>;
   countAttempts(): Promise<number>;
   clear(): Promise<void>;
+  putSong(s: UserSongRecord): Promise<void>;
+  listSongs(): Promise<UserSongRecord[]>;
+  deleteSong(id: string): Promise<void>;
 }
 
 const DB_NAME = 'pulso';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -79,6 +92,30 @@ class IdbStorage implements Storage {
       tx.onerror = () => reject(tx.error);
     });
   }
+
+  async putSong(s: UserSongRecord): Promise<void> {
+    const tx = this.tx(['songs'], 'readwrite');
+    tx.objectStore('songs').put(s);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Sem espaço para salvar a música'));
+    });
+  }
+
+  async listSongs(): Promise<UserSongRecord[]> {
+    return req(this.tx(['songs'], 'readonly').objectStore('songs').getAll()) as Promise<UserSongRecord[]>;
+  }
+
+  async deleteSong(id: string): Promise<void> {
+    const tx = this.tx(['songs'], 'readwrite');
+    tx.objectStore('songs').delete(id);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
 }
 
 export class MemoryStorage implements Storage {
@@ -113,6 +150,21 @@ export class MemoryStorage implements Storage {
     this.kv.clear();
     this.attempts = [];
   }
+
+  private songs = new Map<string, UserSongRecord>();
+
+  async putSong(s: UserSongRecord): Promise<void> {
+    this.songs.set(s.id, s);
+  }
+
+  async listSongs(): Promise<UserSongRecord[]> {
+    return [...this.songs.values()];
+  }
+
+  async deleteSong(id: string): Promise<void> {
+    this.songs.delete(id);
+  }
+
 }
 
 export async function openStorage(factory: IDBFactory | null | undefined = globalThis.indexedDB): Promise<Storage> {
@@ -123,6 +175,7 @@ export async function openStorage(factory: IDBFactory | null | undefined = globa
       r.onupgradeneeded = () => {
         const db = r.result;
         if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+        if (!db.objectStoreNames.contains('songs')) db.createObjectStore('songs', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('attempts')) {
           const s = db.createObjectStore('attempts', { autoIncrement: true });
           s.createIndex('bySong', ['songId', 'difficulty']);

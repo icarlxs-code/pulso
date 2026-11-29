@@ -82,7 +82,16 @@ export class Playfield {
   private completeT0 = -1;
   private cover: HTMLImageElement | null = null;
   private litLevel = 0;
-  private bgCache: { key: string; grad: CanvasGradient } | null = null;
+  private bgLayers: { off: HTMLCanvasElement; on: HTMLCanvasElement } | null = null;
+  private glowGrad: { hitBelow: CanvasGradient; hitAbove: CanvasGradient; missBelow: CanvasGradient; missAbove: CanvasGradient } | null = null;
+  private flareGrad: CanvasGradient | null = null;
+  private haloSprite: HTMLCanvasElement | null = null;
+  private ringGrad: CanvasGradient | null = null;
+  private pressed = [false, false, false];
+  private pressT = [-9, -9, -9];
+  private releaseT = [-9, -9, -9];
+  private holdL: number[] = [];
+  private holdR: number[] = [];
   showDeltas = false;
 
   constructor(
@@ -127,7 +136,11 @@ export class Playfield {
     const noteH = this.y(-field.noteLength / 2) - this.y(field.noteLength / 2);
     this.sprites = new SpriteBank(noteW, noteH, this.theme, this.dpr);
     this.trackLayer = null;
-    this.bgCache = null;
+    this.bgLayers = null;
+    this.glowGrad = null;
+    this.flareGrad = null;
+    this.haloSprite = null;
+    this.ringGrad = null;
   }
 
   // ------------------------------------------------------------------ câmera
@@ -298,29 +311,22 @@ export class Playfield {
     if (this.completeT0 > 0 && now > this.completeT0) this.drawComplete(now - this.completeT0);
   }
 
-  private bgGradient(): CanvasGradient {
-    const key = `${this.W}x${this.H}-${this.theme.bg}-${Math.round(this.litLevel * 20)}`;
-    if (this.bgCache?.key === key) return this.bgCache.grad;
-    const ctx = this.ctx;
+  /** Fundo em duas versões (apagado e aceso, com raios) pré-renderizadas: o quadro só faz dois drawImage. */
+  private buildBg(lit: number, rays: boolean): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = Math.round(this.W * this.dpr);
+    c.height = Math.round(this.H * this.dpr);
+    const ctx = c.getContext('2d')!;
+    ctx.scale(this.dpr, this.dpr);
     const g = ctx.createRadialGradient(this.cx, this.H * 0.12, 0, this.cx, this.H * 0.12, this.H * 1.05);
-    const lit = this.litLevel;
     g.addColorStop(0, mixHex('#1a1d26', this.theme.bg2, 0.25 + lit * 0.75));
     g.addColorStop(0.45, mixHex('#0c0e14', this.theme.bg, 0.35 + lit * 0.65));
     g.addColorStop(1, '#050608');
-    this.bgCache = { key, grad: g };
-    return g;
-  }
-
-  private drawBackground(t: number, session: GameSession | null, mode: Mode): void {
-    const ctx = this.ctx;
-    ctx.fillStyle = this.bgGradient();
+    ctx.fillStyle = g;
     ctx.fillRect(0, 0, this.W, this.H);
-    // raios girando devagar quando o cenário "acende"
-    if (this.litLevel > 0.05 && !this.settings.reduceMotion) {
-      ctx.save();
+    if (rays) {
       ctx.translate(this.cx, this.H * 0.12);
-      ctx.rotate(t * 0.05);
-      ctx.globalAlpha = 0.08 * this.litLevel;
+      ctx.globalAlpha = 0.08;
       ctx.fillStyle = this.theme.glow;
       for (let k = 0; k < 12; k++) {
         ctx.rotate(Math.PI / 6);
@@ -331,19 +337,43 @@ export class Playfield {
         ctx.closePath();
         ctx.fill();
       }
-      ctx.restore();
     }
-    // pulso na batida (halo atrás do placar)
+    return c;
+  }
+
+  private drawBackground(t: number, session: GameSession | null, mode: Mode): void {
+    const ctx = this.ctx;
+    if (!this.bgLayers) this.bgLayers = { off: this.buildBg(0, false), on: this.buildBg(1, !this.settings.reduceMotion) };
+    ctx.drawImage(this.bgLayers.off, 0, 0, this.W, this.H);
+    if (this.litLevel > 0.02) {
+      ctx.globalAlpha = this.litLevel;
+      ctx.drawImage(this.bgLayers.on, 0, 0, this.W, this.H);
+      ctx.globalAlpha = 1;
+    }
+    // pulso na batida (halo atrás do placar): sprite em cache, só muda a transparência
     if (session && mode === 'playing' && !this.settings.reduceFlash) {
       const spb = 60 / session.chart.tempo.bpm;
       const ph = ((t - session.chart.tempo.offset) / spb) % 1;
       const k = ph < 0 ? 0 : Math.exp(-ph * 5);
-      const R = this.fieldW * field.scoreRadiusW;
-      const g = ctx.createRadialGradient(this.cx, this.H * field.scoreCenterY, R * 0.9, this.cx, this.H * field.scoreCenterY, R * (1.5 + k * 0.25));
-      g.addColorStop(0, `rgba(255,255,255,${0.32 * k * (0.4 + this.litLevel * 0.6)})`);
-      g.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, this.W, this.H * 0.4);
+      if (k > 0.02) {
+        const R = this.fieldW * field.scoreRadiusW;
+        if (!this.haloSprite) {
+          const sz = Math.ceil(R * 3.6);
+          const hc = document.createElement('canvas');
+          hc.width = hc.height = sz;
+          const h = hc.getContext('2d')!;
+          const gr = h.createRadialGradient(sz / 2, sz / 2, R * 0.9, sz / 2, sz / 2, sz / 2);
+          gr.addColorStop(0, 'rgba(255,255,255,0.32)');
+          gr.addColorStop(1, 'rgba(255,255,255,0)');
+          h.fillStyle = gr;
+          h.fillRect(0, 0, sz, sz);
+          this.haloSprite = hc;
+        }
+        const sz = this.haloSprite.width * (1 + k * 0.08);
+        ctx.globalAlpha = k * (0.4 + this.litLevel * 0.6);
+        ctx.drawImage(this.haloSprite, this.cx - sz / 2, this.H * field.scoreCenterY - sz / 2, sz, sz);
+        ctx.globalAlpha = 1;
+      }
     }
   }
 
@@ -432,29 +462,70 @@ export class Playfield {
     ctx.closePath();
   }
 
+  /** Dedo encostou numa pista: acende na hora, mesmo sem nota (resposta tátil visual). */
+  press(laneX: number, now: number): void {
+    const l = Math.min(2, Math.max(0, Math.round(laneX)));
+    this.pressed[l] = true;
+    this.pressT[l] = now;
+  }
+
+  release(laneX: number, now: number): void {
+    const l = Math.min(2, Math.max(0, Math.round(laneX)));
+    this.pressed[l] = false;
+    this.releaseT[l] = now;
+  }
+
+  private buildGlowGrads(): void {
+    const ctx = this.ctx;
+    const mk = (col: string, y0: number, y1: number, a0: number, a1: number) => {
+      const g = ctx.createLinearGradient(0, y0, 0, y1);
+      g.addColorStop(0, hexA(col, a0));
+      g.addColorStop(1, hexA(col, a1));
+      return g;
+    };
+    const yA = this.y(0.9);
+    this.glowGrad = {
+      hitBelow: mk(this.theme.hit, this.yPad, this.H, 0.95, 0.75),
+      hitAbove: mk(this.theme.hit, this.yPad, yA, 0.55, 0),
+      missBelow: mk(color.judgeMiss, this.yPad, this.H, 0.95, 0.75),
+      missAbove: mk(color.judgeMiss, this.yPad, yA, 0.55, 0),
+    };
+  }
+
   private drawLaneGlows(now: number): void {
     const ctx = this.ctx;
+    if (!this.glowGrad) this.buildGlowGrads();
+    const gg = this.glowGrad!;
+    const L = field.noteLength / 2;
     for (let l = 0; l < 3; l++) {
+      // realce do toque na célula da zona de acerto: instantâneo ao encostar, some em 140 ms ao soltar
+      const pr = this.pressed[l] ? 1 : Math.max(0, 1 - (now - this.releaseT[l]) / 0.14);
+      if (pr > 0.01) {
+        const pop = Math.max(0, 1 - (now - this.pressT[l]) / 0.12);
+        ctx.globalAlpha = (0.22 + 0.25 * pop) * pr;
+        this.quad(ctx, -L, L, l - 0.47, l + 0.47);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.globalAlpha = 0.18 * pr;
+        this.quad(ctx, this.uBottom, -L, l - 0.5, l + 0.5);
+        ctx.fillStyle = gg.hitBelow;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
       const held = this.holdingLanes.has(l);
       const age = (now - this.laneGlowT[l]) * 1000;
       let a = held ? 0.85 : age < LANE_GLOW_MS ? 1 - age / LANE_GLOW_MS : 0;
       if (a <= 0.01) continue;
       a = Math.pow(a, 1.4) * (this.settings.reduceFlash ? 0.55 : 1);
-      const col = this.laneGlowMiss[l] ? color.judgeMiss : this.theme.hit;
-      // abaixo da zona: forte
+      const miss = this.laneGlowMiss[l];
+      ctx.globalAlpha = a;
       this.quad(ctx, this.uBottom, 0, l - 0.5, l + 0.5);
-      const g = ctx.createLinearGradient(0, this.yPad, 0, this.H);
-      g.addColorStop(0, hexA(col, 0.95 * a));
-      g.addColorStop(1, hexA(col, 0.75 * a));
-      ctx.fillStyle = g;
+      ctx.fillStyle = miss ? gg.missBelow : gg.hitBelow;
       ctx.fill();
-      // acima da zona: degradê suave
       this.quad(ctx, 0, 0.9, l - 0.5, l + 0.5);
-      const g2 = ctx.createLinearGradient(0, this.yPad, 0, this.y(0.9));
-      g2.addColorStop(0, hexA(col, 0.55 * a));
-      g2.addColorStop(1, hexA(col, 0));
-      ctx.fillStyle = g2;
+      ctx.fillStyle = miss ? gg.missAbove : gg.hitAbove;
       ctx.fill();
+      ctx.globalAlpha = 1;
     }
   }
 
@@ -502,8 +573,10 @@ export class Playfield {
       if (to <= from) continue;
       // amostras do caminho
       const steps = Math.max(6, Math.ceil((to - from) / 0.03));
-      const left: number[] = [];
-      const right: number[] = [];
+      const left = this.holdL;
+      const right = this.holdR;
+      left.length = 0;
+      right.length = 0;
       for (let k = 0; k <= steps; k++) {
         const u = from + ((to - from) * k) / steps;
         const tt = t + u * approach;
@@ -726,15 +799,19 @@ export class Playfield {
     // clarão horizontal
     const fa = (now - this.flareT0) / 0.22;
     if (fa < 1 && !this.settings.reduceFlash) {
-      const a = 1 - fa;
-      const g = ctx.createLinearGradient(0, 0, this.W, 0);
-      g.addColorStop(0, hexA(this.theme.hit, 0));
-      g.addColorStop(0.15, hexA(this.theme.hit, 0.8 * a));
-      g.addColorStop(0.5, hexA('#ffffff', 0.25 * a));
-      g.addColorStop(0.85, hexA(this.theme.hit, 0.8 * a));
-      g.addColorStop(1, hexA(this.theme.hit, 0));
-      ctx.fillStyle = g;
+      if (!this.flareGrad) {
+        const g = ctx.createLinearGradient(0, 0, this.W, 0);
+        g.addColorStop(0, hexA(this.theme.hit, 0));
+        g.addColorStop(0.15, hexA(this.theme.hit, 0.8));
+        g.addColorStop(0.5, hexA('#ffffff', 0.25));
+        g.addColorStop(0.85, hexA(this.theme.hit, 0.8));
+        g.addColorStop(1, hexA(this.theme.hit, 0));
+        this.flareGrad = g;
+      }
+      ctx.globalAlpha = 1 - fa;
+      ctx.fillStyle = this.flareGrad;
       ctx.fillRect(0, yJ - 1.5, this.W, 3);
+      ctx.globalAlpha = 1;
     }
     if (this.judge) {
       const age = now - this.judge.t0;
@@ -794,10 +871,13 @@ export class Playfield {
     // aro
     ctx.beginPath();
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    const ring = ctx.createLinearGradient(cx, cy - R, cx, cy + R);
-    ring.addColorStop(0, mixHex('#9aa3b3', this.theme.accent, 0.5));
-    ring.addColorStop(1, mixHex('#4b5260', this.theme.accent, 0.35));
-    ctx.fillStyle = ring;
+    if (!this.ringGrad) {
+      const ring = ctx.createLinearGradient(cx, cy - R, cx, cy + R);
+      ring.addColorStop(0, mixHex('#9aa3b3', this.theme.accent, 0.5));
+      ring.addColorStop(1, mixHex('#4b5260', this.theme.accent, 0.35));
+      this.ringGrad = ring;
+    }
+    ctx.fillStyle = this.ringGrad;
     ctx.fill();
     ctx.beginPath();
     ctx.arc(cx, cy, R * 0.9, 0, Math.PI * 2);

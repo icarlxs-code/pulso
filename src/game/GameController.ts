@@ -1,6 +1,6 @@
 // Orquestra uma partida: carrega chart e áudio, liga entrada e renderização ao motor, controla o ciclo
 // de vida (tocar para começar, pausa, retomada com contagem, perda de foco, fim) e entrega o resultado.
-import { coverUrl, loadChart, loadImage, songFile, type SongMeta } from '../data/catalog';
+import { audioUrl, coverUrl, loadChart, loadImage, type SongMeta } from '../data/catalog';
 import { AudioEngine, AudioLoadError } from './audio/AudioEngine';
 import { buildAutoplay, feedAutoplay, type ScheduledInput } from './engine/autoplay';
 import { GameSession, type GameEvent } from './engine/session';
@@ -63,6 +63,15 @@ export class GameController {
   private hinted = new Set<string>();
   private abort = new AbortController();
   private lastSongT = 0;
+  // relógio suavizado para o desenho: o relógio de áudio anda em degraus de ~10 ms
+  private smoothT = 0;
+  private smoothPerf = 0;
+  private smoothOk = false;
+  // resolução adaptativa: mede o intervalo entre quadros e baixa a densidade se não sustentar 60 fps
+  private frameAvg = 16.7;
+  private lastFrame = 0;
+  private dprScale = 1;
+  private slowFrames = 0;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -83,6 +92,8 @@ export class GameController {
       laneXAt: (x, y) => this.renderer.laneXAt(x, y),
       flickDistance: () => Math.max(22, this.renderer.laneWidth * 0.22),
       onAnyDown: () => this.handleAnyDown(),
+      onPress: (laneX) => this.renderer.press(laneX, performance.now() / 1000),
+      onRelease: (laneX) => this.renderer.release(laneX, performance.now() / 1000),
       haptics: () => this.setup.settings.haptics,
     });
   }
@@ -113,7 +124,7 @@ export class GameController {
         .catch(() => undefined);
       // O áudio só pode ser decodificado com o contexto criado; criar o contexto aqui funciona porque o
       // jogador chegou nesta tela por um toque. Se o navegador exigir, o toque em "começar" retoma.
-      await this.audio.load(songFile(song, song.audio.file), song.firstSound, this.abort.signal);
+      await this.audio.load(audioUrl(song), song.local ? -1 : song.firstSound, this.abort.signal);
       this.audio.userOffsetMs = this.setup.settings.offsetMs;
       this.audio.setVolumes({
         music: this.setup.settings.musicVolume,
@@ -174,6 +185,7 @@ export class GameController {
     this.input.setTarget(this.session);
     this.input.setEnabled(!this.setup.autoplay);
     this.audio.onEnded(() => this.onAudioEnded());
+    this.smoothOk = false;
     this.audio.play(0);
     this.setPhase('playing');
   }
@@ -210,6 +222,7 @@ export class GameController {
       this.audio.playSfx('go', 'ui');
       void this.audio.ensure().then(() => {
         const t = this.audio.songTime();
+        this.smoothOk = false;
         this.audio.play(t);
         this.session?.resume(t);
         this.input.setEnabled(!this.setup.autoplay);
@@ -240,14 +253,47 @@ export class GameController {
     if (this.session && !this.session.completed) this.session.update(this.session.endTime + 10);
   }
 
-  private loop = (): void => {
+  /** Suaviza o tempo musical: avança pelo relógio de tela e corrige devagar em direção ao áudio. */
+  private smoothClock(raw: number): number {
+    const perf = performance.now();
+    if (!this.smoothOk) {
+      this.smoothOk = true;
+      this.smoothT = raw;
+    } else {
+      const pred = this.smoothT + (perf - this.smoothPerf) / 1000;
+      const err = raw - pred;
+      this.smoothT = Math.abs(err) > 0.05 ? raw : pred + err * 0.1;
+    }
+    this.smoothPerf = perf;
+    return this.smoothT;
+  }
+
+  private adaptResolution(frameMs: number): void {
+    this.frameAvg = this.frameAvg * 0.95 + Math.min(100, frameMs) * 0.05;
+    if (this.phase !== 'playing') return;
+    if (this.frameAvg > 19.5) this.slowFrames++;
+    else this.slowFrames = 0;
+    if (this.slowFrames > 90 && this.dprScale > 0.6) {
+      this.dprScale = Math.max(0.6, this.dprScale - 0.2);
+      this.slowFrames = 0;
+      const el = this.canvas.parentElement ?? this.canvas;
+      const r = el.getBoundingClientRect();
+      this.renderer.resize(r.width, r.height, (window.devicePixelRatio || 1) * this.dprScale);
+    }
+  }
+
+  private loop = (frameTime?: number): void => {
     if (this.destroyed) return;
     this.raf = requestAnimationFrame(this.loop);
     const now = performance.now() / 1000;
+    if (frameTime !== undefined) {
+      if (this.lastFrame) this.adaptResolution(frameTime - this.lastFrame);
+      this.lastFrame = frameTime;
+    }
     const s = this.session;
     let t = 0;
     if (s && (this.phase === 'playing' || this.phase === 'finishing')) {
-      t = this.audio.isPlaying ? this.audio.songTime() : s.endTime + 1;
+      t = this.audio.isPlaying ? this.smoothClock(this.audio.songTime()) : s.endTime + 1;
       this.lastSongT = t;
       if (this.setup.autoplay && this.phase === 'playing') this.autoIdx = feedAutoplay(s, this.autoInputs, this.autoIdx, t);
       else s.update(t);

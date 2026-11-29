@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { back, navigate } from '../app/nav';
-import { useApp } from '../app/store';
+import { removeUserSong, useApp } from '../app/store';
 import { coverUrl } from '../data/catalog';
 import { difficultyLock, songLock } from '../data/progression';
 import { DIFFICULTY_RULES } from '../game/engine/rules';
@@ -121,6 +121,11 @@ export function SongScreen({ songId }: { songId: string }) {
       >
         Jogar
       </Button>
+      {song.local && (
+        <Button variant="ghost" icon="trash" onClick={async () => { await removeUserSong(song.id); back(); }}>
+          Remover esta música do aparelho
+        </Button>
+      )}
       <p className="license">
         {song.license.type}. {song.credits}. Áudio {song.audio.codec.toUpperCase()} {song.audio.bitrateKbps} kbps,{' '}
         {song.audio.sampleRate / 1000} kHz.
