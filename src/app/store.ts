@@ -1,6 +1,6 @@
 // Estado global do app (perfil, ajustes, progresso, catálogo) com persistência local.
 import { useSyncExternalStore } from 'react';
-import { loadCatalog, type SongMeta } from '../data/catalog';
+import { type SongMeta } from '../data/catalog';
 import { listRemoteSongs, publishSong } from '../data/cloud';
 import {
   DEFAULT_SETTINGS,
@@ -132,18 +132,12 @@ export async function refreshCatalog(): Promise<void> {
   void publishMissing(remoteIds).then(() => {
     // depois de publicar, a próxima atualização já traz as músicas da nuvem
   });
-  try {
-    const catalog = await loadCatalog(true);
-    setState({
-      catalog: [...remote, ...userSongs.filter((s) => !remoteIds.has(s.id)), ...catalog],
-      catalogError: null,
-    });
-  } catch (e) {
-    setState({
-      catalog: [...remote, ...userSongs.filter((s) => !remoteIds.has(s.id))],
-      catalogError: remote.length || userSongs.length ? null : (e as Error).message,
-    });
-  }
+  // o app mostra só as músicas enviadas na plataforma (nuvem + as deste aparelho ainda não publicadas);
+  // as faixas de demonstração que vêm com o app ficam de fora
+  setState({
+    catalog: [...remote, ...userSongs.filter((s) => !remoteIds.has(s.id))],
+    catalogError: null,
+  });
 }
 
 /** Salva uma música enviada pelo jogador e a coloca no topo da coleção. */

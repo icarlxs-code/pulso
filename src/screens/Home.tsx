@@ -56,10 +56,14 @@ function usePreview(song: SongMeta | undefined, enabled: boolean): React.RefObje
       'loadedmetadata',
       () => {
         if (!alive) return;
-        el.currentTime = Math.max(0, (el.duration || song.duration) * 0.35);
+        // um trecho aleatório da música (entre 15% e 70%), nunca o começo
+        el.currentTime = Math.max(0, (el.duration || song.duration) * (0.15 + Math.random() * 0.55));
         void el
           .play()
-          .then(() => gain.gain.setTargetAtTime(0.55, ctx.currentTime, 0.4))
+          .then(() => {
+            gain.gain.setValueAtTime(0, ctx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.6, ctx.currentTime + 0.9); // entra em fade in
+          })
           .catch(() => undefined);
       },
       { once: true },
@@ -67,14 +71,17 @@ function usePreview(song: SongMeta | undefined, enabled: boolean): React.RefObje
     return () => {
       alive = false;
       analyser.current = null;
-      gain.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+      // sai em fade out enquanto a próxima entra (cruzamento)
+      gain.gain.cancelScheduledValues(ctx.currentTime);
+      gain.gain.setValueAtTime(gain.gain.value, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.8);
       window.setTimeout(() => {
         el.pause();
         el.removeAttribute('src');
         el.load();
         src.disconnect();
         gain.disconnect();
-      }, 300);
+      }, 900);
     };
   }, [song?.id, enabled]);
   return analyser;
@@ -219,7 +226,12 @@ export function Home() {
         {catalogError ? (
           <EmptyState icon="wifiOff" title="Catálogo indisponível" text={catalogError} action={<Button onClick={() => refreshCatalog()}>Tentar de novo</Button>} />
         ) : (
-          <EmptyState icon="music" title="Nenhuma música" text="O catálogo está vazio." />
+          <EmptyState
+            icon="music"
+            title="Nenhuma música ainda"
+            text="Envie suas músicas para começar a jogar."
+            action={<Button icon="upload" onClick={() => navigate({ name: 'upload' })}>Enviar música</Button>}
+          />
         )}
       </main>
     );
