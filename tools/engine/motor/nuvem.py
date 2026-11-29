@@ -56,7 +56,13 @@ def processar_nuvem(limite: int = 20, separador: str = 'auto', gravar: bool = Fa
                 if atual and not precisa(atual[0].get('charts')):
                     print(ident, 'mudou durante o processamento; mantido como está')
                     continue
-                _req('PATCH', f'/rest/v1/songs?id=eq.{ident}', json.dumps({'charts': charts}).encode(),
-                     {'Content-Type': 'application/json', 'Prefer': 'return=minimal'})
+                antes = ', '.join(sorted({c.get('version', '?') for c in (atual[0].get('charts') or {}).values()})) if atual else '?'
+                linhas = json.loads(_req('PATCH', f'/rest/v1/songs?id=eq.{ident}', json.dumps({'charts': charts}).encode(),
+                                         {'Content-Type': 'application/json', 'Prefer': 'return=representation'}) or b'[]')
+                # prova: lê de novo da nuvem (a regra de acesso pode recusar sem dar erro: 0 linhas alteradas)
+                depois = json.loads(_req('GET', f'/rest/v1/songs?select=charts&id=eq.{ident}'))
+                v = ', '.join(sorted({c.get('version', '?') for c in (depois[0].get('charts') or {}).values()})) if depois else '?'
+                ok = bool(linhas) and f'+motor{VERSAO}' in v
+                print(ident, 'GRAVADO' if ok else 'NÃO GRAVADO (a nuvem recusou a alteração)', '| antes:', antes, '| agora:', v)
         except Exception as e:  # uma música com problema não para as outras
             print(ident, 'falhou:', type(e).__name__, e)
