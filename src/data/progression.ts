@@ -64,7 +64,8 @@ export function songLock(song: SongMeta, progress: Progress, settings: Settings)
 export function difficultyLock(song: SongMeta, d: Difficulty, progress: Progress, settings: Settings): LockState {
   const s = songLock(song, progress, settings);
   if (s.locked) return s;
-  if (settings.unlockAll || d === 'normal') return { locked: false };
+  // músicas importadas pelo jogador: todas as dificuldades liberadas
+  if (settings.unlockAll || d === 'normal' || song.genre === 'Importada') return { locked: false };
   const prev: Difficulty = d === 'hard' ? 'normal' : 'hard';
   const stars = progress.records[song.id]?.[prev]?.bestStars ?? 0;
   return stars >= 3
