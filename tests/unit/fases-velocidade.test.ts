@@ -59,6 +59,19 @@ describe('gerador de notas', () => {
     expect(count('extreme')).toBeGreaterThan(count('hard'));
     expect(count('hard')).toBeGreaterThan(count('normal'));
   });
+  it('mesma pista: uma tecla nunca encosta na outra na tela', () => {
+    for (const d of ['normal', 'hard', 'extreme'] as const) {
+      const c = parseChart(generateChart(a, d, 'x'));
+      const block = c.approach * 0.235;
+      for (const L of [0, 1, 2]) {
+        const ns = c.notes.filter((n) => n.lane === L);
+        for (let i = 1; i < ns.length; i++) {
+          const prevEnd = ns[i - 1].kind === 'hold' ? (ns[i - 1] as { end: number }).end : ns[i - 1].t;
+          expect(ns[i].t - prevEnd, `${d} pista ${L}`).toBeGreaterThan(block);
+        }
+      }
+    }
+  });
   it('quatro trocas de fase e a nota final, nenhuma removida', () => {
     for (const d of ['normal', 'hard', 'extreme'] as const) {
       expect(generateChart(a, d, 'x').notes.filter((n) => n.k === 'stage').length).toBe(5);

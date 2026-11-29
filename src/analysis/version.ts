@@ -2,7 +2,7 @@
 // carregar o código da análise na tela principal.
 
 /** Mudou o resultado do gerador? Suba a versão: charts mais antigos são refeitos ao abrir a música. */
-export const GENERATOR_VERSION = '2.0.0';
+export const GENERATOR_VERSION = '3.0.0';
 
 /** O chart foi gerado por uma versão anterior do gerador (ou não diz a versão)? */
 export function chartIsStale(version: string | undefined): boolean {

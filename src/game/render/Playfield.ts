@@ -48,7 +48,7 @@ interface Particle {
 type Mode = 'ready' | 'playing' | 'paused' | 'complete';
 
 const LANE_GLOW_MS = 420;
-const FLASH_MS = 360;
+const FLASH_MS = 230;
 
 export class Playfield {
   private ctx: CanvasRenderingContext2D;

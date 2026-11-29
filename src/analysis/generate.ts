@@ -10,7 +10,8 @@
 //  - as pistas seguem a altura do som (sobe → direita, desce → esquerda, mesmo som → mesma pista);
 //  - tudo tocável com dois polegares (no máximo duas teclas juntas, uma por polegar).
 // Nada é sorteado: o mesmo áudio gera sempre o mesmo chart.
-import { parseChart, validateChart, type RawChart, type RawNote } from '../game/engine/chart';
+import { APPROACH_LIMITS, parseChart, validateChart, type RawChart, type RawNote } from '../game/engine/chart';
+import { DIFFICULTY_RULES } from '../game/engine/rules';
 import type { Difficulty, SwipeDir } from '../game/engine/types';
 import { timeToBeat } from '../game/engine/timing';
 import { thumbRepair, THUMB_RULES } from '../game/engine/thumbs';
@@ -116,7 +117,13 @@ const GRID_W: Record<number, number> = { 1: 0.5, 2: 0.32, 4: 0.12, 3: 0.12, 8: 0
 const KIND_W: Record<string, number> = { kick: 0.22, snare: 0.22, melodic: 0.2, bass: 0.1, cymbal: 0.1, hihat: -0.12, other: 0 };
 
 export function generateChart(a: Analysis, d: Difficulty, songId: string): RawChart {
-  const P = PROFILES[d];
+  const P0 = PROFILES[d];
+  // mesma pista: a tecla seguinte nunca encosta na anterior (como nos vídeos): pelo menos o comprimento de
+  // um bloco na tela (0,235 do tempo de tela) mais folga, na velocidade da introdução (as fases só afastam)
+  const [aMin, aMax] = APPROACH_LIMITS[d];
+  const approachS = Math.min(aMax, Math.max(aMin, (DIFFICULTY_RULES[d].visibleBeats * 60) / a.bpm));
+  const blockGap = approachS * 0.235 * 1.2;
+  const P = { ...P0, laneGap: Math.max(P0.laneGap, blockGap) };
   const tempo = a.tempo ?? { offset: a.offset, bpm: a.bpm, beatsPerBar: 4, changes: [] };
   const beatOf = (t: number) => timeToBeat(tempo, t);
   const start = Math.max(a.firstSound + 0.3, 1.8);
@@ -422,7 +429,7 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
       ...(tempo.changes.length ? { changes: tempo.changes.map((c) => ({ beat: c.beat, bpm: Math.round(c.bpm * 1e6) / 1e6 })) } : {}),
     },
     duration: round6(a.duration),
-    notes: repair(notes.sort((p, q) => p.b - q.b || p.l - q.l), 60 / a.bpm),
+    notes: repair(notes.sort((p, q) => p.b - q.b || p.l - q.l), 60 / a.bpm, P.laneGap),
   };
   // garantia final: sem erros de jogabilidade
   for (let round = 0; round < 3; round++) {
@@ -510,10 +517,10 @@ function occupied(n: RawNote): number[] {
   return [n.l, ...(n.p?.map((q) => Math.round(q[1])) ?? [])];
 }
 
-function repair(notes: RawNote[], spb: number): RawNote[] {
+function repair(notes: RawNote[], spb: number, laneGapS: number): RawNote[] {
   const out: RawNote[] = [];
-  // na mesma pista, duas notas precisam de ~165 ms entre elas (vídeos de referência): sem notas empilhadas
-  const gap = 0.16 / spb;
+  // na mesma pista, uma tecla nunca encosta na outra (vídeos de referência): sem teclas empilhadas
+  const gap = laneGapS / spb;
   // notas de fase primeiro: nunca saem
   const ordered = [...notes.filter((n) => n.k === 'stage'), ...notes.filter((n) => n.k !== 'stage')];
   for (const n of ordered) {

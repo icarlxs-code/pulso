@@ -83,7 +83,7 @@ Mesma pista: intervalo mínimo típico de 90 a 190 ms.
 
 ## Aplicado no Pulso
 
-- **Gerador novo** (`src/analysis/generate.ts`, versão 2.0.0): cada tecla no instante de um ataque real; só nas
+- **Gerador novo** (`src/analysis/generate.ts`, versão 3.0.0): cada tecla no instante de um ataque real; só nas
   subdivisões da grade permitidas em cada fase; prioridade para batida, bumbo/caixa e melodia; quantidade por compasso
   = densidade da fase × energia do trecho; mais teclas a cada fase (Extremo de 3,6 a 6,0/s, Difícil 1,9 a 3,1/s, Normal
   1,0 a 1,7/s antes do limite de dois polegares); pistas seguindo a altura do som; nada sorteado.
