@@ -288,6 +288,8 @@ export class GameSession {
    * `mode`: 'press' aceita toque/hold/fase/swipe (swipe só arma); 'flick' só swipes.
    */
   private findCandidate(laneX: number, t: number, mode: 'press' | 'flick'): number {
+    // dedo além da pista da ponta (borda da tela) é da pista da ponta
+    laneX = Math.max(0, Math.min(2, laneX));
     const notes = this.chart.notes;
     let own = -1;
     let ownDt = Infinity;
@@ -503,7 +505,8 @@ export class GameSession {
       const n = notes[p.armed];
       if (Math.abs(t - n.t) <= this.goodWindowS(n)) {
         i = p.armed;
-        strict = true;
+        // direção errada só é erro se o dedo encostou na própria pista da tecla (não na vizinha)
+        strict = Math.abs(Math.max(0, Math.min(2, p.downX)) - n.lane) <= OWN_LANE;
       }
     }
     if (i < 0) {
@@ -518,15 +521,19 @@ export class GameSession {
         if (!matchesDir(angle, (n as { dir: SwipeDir }).dir)) {
           // outra nota de arrastar na janela com a direção certa (swipe duplo, pista vizinha)
           const alt = this.findNearestFlick(t, angle, true);
-          if (alt >= 0) {
+          if (alt >= 0 && (!p || Math.abs(Math.max(0, Math.min(2, p.downX)) - notes[alt].lane) <= 1.5)) {
             i = alt;
             strict = false;
           }
         }
       }
     }
-    // o dedo pode ter começado numa pista vizinha: vale a nota de arrastar mais próxima, na direção certa
-    if (i < 0) i = this.findNearestFlick(t, angle, true);
+    // o dedo pode ter começado numa pista vizinha: vale a nota de arrastar mais próxima, na direção certa,
+    // a até 1,5 pista de onde o dedo encostou (um dedo do outro lado da tela não rouba a tecla)
+    if (i < 0) {
+      i = this.findNearestFlick(t, angle, true);
+      if (i >= 0 && p && Math.abs(Math.max(0, Math.min(2, p.downX)) - notes[i].lane) > 1.5) i = -1;
+    }
     if (i < 0) return;
     const note = notes[i];
     if (note.kind !== 'swipe') return;
