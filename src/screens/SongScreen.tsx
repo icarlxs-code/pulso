@@ -38,12 +38,23 @@ export function SongScreen({ songId }: { songId: string }) {
   const grade = rec ? gradeFor(rec.bestScore, diff) : null;
 
   return (
-    <main className="screen" style={{ ['--theme-bg2' as string]: song.theme.bg2 }}>
+    <main
+      className="screen song-detail"
+      style={{
+        ['--album-bg' as string]: song.theme.bg,
+        ['--album-bg2' as string]: song.theme.bg2,
+        ['--album-accent' as string]: song.theme.accent,
+        ['--album-glow' as string]: song.theme.glow,
+      }}
+    >
       <ScreenHeader title="Música" onBack={() => back()} />
-      <div className="detail__head">
-        <div className="cover" style={{ width: 128, height: 128 }}>
-          <img src={coverUrl(song)} alt={`Capa de ${song.title}`} />
-        </div>
+      {/* disco com a capa do álbum girando; o fundo da tela toma as cores da capa */}
+      <div className="album-disc" aria-hidden="true">
+        <span className="album-disc__glow" />
+        <img src={coverUrl(song)} alt="" />
+        <span className="album-disc__hole" />
+      </div>
+      <div className="detail__head detail__head--center">
         <div style={{ minWidth: 0 }}>
           <h2 className="detail__title">{song.title}</h2>
           <div className="detail__artist">{song.artist}</div>

@@ -128,6 +128,7 @@ export function Collection() {
                 <button
                   type="button"
                   className={`song-row${lock.locked ? ' is-locked' : ''}`}
+                  style={{ ['--album-accent' as string]: s.theme.accent, ['--album-bg2' as string]: s.theme.bg2 }}
                   onClick={() => navigate({ name: 'song', songId: s.id })}
                   aria-label={`${s.title}, ${s.artist}${lock.locked ? `, bloqueada: ${lock.reason}` : ''}`}
                 >

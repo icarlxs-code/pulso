@@ -1,10 +1,50 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { navigate } from '../app/nav';
 import { refreshCatalog, useApp } from '../app/store';
 import { coverUrl } from '../data/catalog';
 import { levelFromXp, songLock, totalStars } from '../data/progression';
 import { Button, EmptyState, IconButton, ProgressBar, SoonChip } from '../ui/components';
 import { Icon } from '../ui/icons';
+
+/**
+ * Versão do app e se é a última publicada: compara com version.json do site (sem cache).
+ * Se houver versão nova, um toque atualiza.
+ */
+function VersionStamp() {
+  const [state, setState] = useState<'checking' | 'latest' | 'outdated' | 'offline'>('checking');
+  const [latest, setLatest] = useState('');
+  useEffect(() => {
+    if (!import.meta.env.PROD) {
+      setState('latest');
+      return;
+    }
+    fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((v: { id: string; label: string }) => {
+        setLatest(v.label);
+        setState(v.id === __BUILD_ID__ ? 'latest' : 'outdated');
+      })
+      .catch(() => setState('offline'));
+  }, []);
+  const update = async () => {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    await reg?.update().catch(() => undefined);
+    location.reload();
+  };
+  return (
+    <div className={`build-stamp is-${state}`} role="status">
+      <span>Versão de {__BUILD__}</span>
+      {state === 'latest' && <strong>✓ É a última versão</strong>}
+      {state === 'checking' && <span>Conferindo atualizações…</span>}
+      {state === 'offline' && <span>Sem conexão para conferir</span>}
+      {state === 'outdated' && (
+        <button type="button" className="build-stamp__update" onClick={() => void update()}>
+          Nova versão de {latest}: toque para atualizar
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** Hub: jogador, música em destaque, atalhos, jornada de estrelas e áreas futuras (desabilitadas). */
 export function Home() {
@@ -119,7 +159,7 @@ export function Home() {
         <SoonChip icon="user" label="Amigos" />
         <SoonChip icon="sparkle" label="Eventos" />
       </div>
-      <p className="build-stamp">Versão de {__BUILD__}</p>
+      <VersionStamp />
     </main>
   );
 }
