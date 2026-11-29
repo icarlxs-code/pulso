@@ -224,7 +224,8 @@ export function Home() {
         ['--album-bg2' as string]: song.theme.bg2,
         ['--album-accent' as string]: song.theme.accent,
         ['--album-glow' as string]: song.theme.glow,
-        ['--album-cover' as string]: `url("${coverUrl(song)}")`,
+        // endereço absoluto: dentro do CSS um caminho relativo seria lido a partir da pasta do CSS
+        ['--album-cover' as string]: `url("${new URL(coverUrl(song), location.href).href}")`,
       }}
     >
       <div className="hub__bg" aria-hidden="true" key={`bg-${song.id}`} />

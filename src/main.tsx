@@ -12,6 +12,23 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
+/**
+ * App aberto pela tela inicial do celular volta do segundo plano sem recarregar a página. Confere a versão
+ * publicada e, se houver uma nova, recarrega sozinho (uma vez por versão, para nunca entrar em laço).
+ */
+async function reloadIfOutdated(): Promise<void> {
+  try {
+    const v = (await (await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' })).json()) as { id: string };
+    if (!v.id || v.id === __BUILD_ID__) return;
+    const key = `pulso.reloaded.${v.id}`;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+    location.reload();
+  } catch {
+    /* sem conexão ou sem armazenamento: fica na versão atual */
+  }
+}
+
 // PWA: cache para uso offline, só na versão de produção (em desenvolvimento atrapalharia a recarga).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -27,8 +44,11 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
           location.reload();
         });
         void reg.update();
+        void reloadIfOutdated();
         document.addEventListener('visibilitychange', () => {
-          if (!document.hidden) void reg.update();
+          if (document.hidden) return;
+          void reg.update();
+          void reloadIfOutdated();
         });
       })
       .catch(() => undefined);
