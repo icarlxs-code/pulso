@@ -13,6 +13,14 @@ createRoot(document.getElementById('root')!).render(
 // PWA: cache para uso offline, só na versão de produção (em desenvolvimento atrapalharia a recarga).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+    // sempre a versão mais nova: o navegador confere o sw.js sem cache a cada abertura e ao voltar para o app
+    navigator.serviceWorker
+      .register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) void reg.update();
+        });
+      })
+      .catch(() => undefined);
   });
 }

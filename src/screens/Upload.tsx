@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { back, navigate } from '../app/nav';
 import { addUserSong, audio } from '../app/store';
 import type { UserSongRecord } from '../data/storage/storage';
+import { readTags } from '../data/media-tags';
+import { themeFromImageUrl } from '../data/palette';
 import type { RawChart } from '../game/engine/chart';
 import type { Difficulty } from '../game/engine/types';
 import { Button, ScreenHeader } from '../ui/components';
@@ -87,7 +89,7 @@ function squareCover(src: CanvasImageSource, w: number, h: number): string {
   return c.toDataURL('image/webp', 0.88);
 }
 
-async function coverFromImage(file: File): Promise<string> {
+async function coverFromImage(file: Blob): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -130,9 +132,11 @@ export function Upload() {
       const url = await coverFromImage(f);
       coverRef.current = url;
       setCoverPick(url);
-      // música já salva: troca a capa dela
+      // música já salva: troca a capa dela e o cenário passa a seguir as cores da nova capa
       if (savedRef.current) {
-        savedRef.current = { ...savedRef.current, cover: url };
+        const theme = await themeFromImageUrl(url).catch(() => null);
+        const meta = theme ? { ...savedRef.current.meta, theme } : savedRef.current.meta;
+        savedRef.current = { ...savedRef.current, cover: url, meta };
         await addUserSong(savedRef.current);
       }
     } catch {
@@ -212,6 +216,11 @@ export function Upload() {
     try {
       const ctx = await audio.ensure();
       const bytes = await file.arrayBuffer();
+      // metadados do arquivo (MP3 ID3 / M4A): título, artista e capa do álbum
+      const tags = readTags(bytes);
+      const embedded = tags.cover ? await coverFromImage(tags.cover).catch(() => null) : null;
+      if (embedded && !coverRef.current) setCoverPick(embedded);
+      if (tags.title) setName(tags.title);
       let buf: AudioBuffer;
       try {
         buf = await ctx.decodeAudioData(bytes.slice(0));
@@ -267,18 +276,22 @@ export function Upload() {
       const hue = hashHue(file.name);
       const a = done.analysis;
       const counts = { normal: done.charts.normal.notes.length, hard: done.charts.hard.notes.length, extreme: done.charts.extreme.notes.length };
-      const title = file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() || 'Minha música';
+      const title = tags.title || file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() || 'Minha música';
+      // capa: a escolhida pelo jogador; senão a do álbum (metadados); senão um quadro do vídeo; senão a gerada
+      const cover = coverRef.current ?? embedded ?? (isVideo(file) ? await coverFromVideo(file) : null) ?? makeCover(peaks, hue);
+      const albumTheme = cover !== null && (coverRef.current || embedded || isVideo(file)) ? await themeFromImageUrl(cover).catch(() => null) : null;
       const meta = {
         id,
         title,
-        artist: 'Minha música',
+        artist: tags.artist || 'Minha música',
         genre: 'Importada',
         bpm: Math.round(a.bpm * 100) / 100,
         duration: a.duration,
         offset: a.offset,
         firstSound: a.firstSound,
         description: `Notas criadas automaticamente a partir do áudio (${a.steady ? 'andamento constante' : 'andamento livre'}).`,
-        theme: { name: 'import', bg: hsl(hue, 60, 9), bg2: hsl(hue, 70, 38), accent: hsl(hue, 85, 65), hit: hsl((hue + 25) % 360, 90, 75), bar: hsl(hue, 80, 92), glow: hsl(hue, 90, 62) },
+        // o cenário inteiro segue as cores do álbum (capa verde → cenário verde)
+        theme: albumTheme ?? { name: 'import', bg: hsl(hue, 60, 9), bg2: hsl(hue, 70, 38), accent: hsl(hue, 85, 65), hit: hsl((hue + 25) % 360, 90, 75), bar: hsl(hue, 80, 92), glow: hsl(hue, 90, 62) },
         unlockStars: 0,
         tutorial: false,
         cover: 'cover',
@@ -292,7 +305,6 @@ export function Upload() {
         credits: 'Arquivo do jogador',
       };
       // capa: a escolhida pelo jogador; senão um quadro do vídeo; senão a gerada a partir da onda
-      const cover = coverRef.current ?? (isVideo(file) ? await coverFromVideo(file) : null) ?? makeCover(peaks, hue);
       // de vídeo, guarda só o som (WAV), não o vídeo inteiro
       const audioBlob = isVideo(file) ? encodeWav(buf) : file;
       const rec: UserSongRecord = { id, meta, audio: audioBlob, charts: done.charts, cover, createdAt: Date.now() };

@@ -776,8 +776,8 @@ export class Playfield {
       c.width = w;
       c.height = h;
       const g = c.getContext('2d')!;
-      const hot = mixHex('#ff7a1a', this.theme.glow, 0.35);
-      const core = mixHex('#ffd36b', this.theme.hit, 0.25);
+      const hot = mixHex('#ff7a1a', this.theme.glow, 0.8);
+      const core = mixHex('#ffffff', this.theme.hit, 0.7);
       g.globalCompositeOperation = 'lighter';
       for (let k = 0; k < 9; k++) {
         const x = (w * (k + 0.5)) / 9 + (Math.sin(k * 7.3) * w) / 30;
@@ -810,7 +810,7 @@ export class Playfield {
     ctx.drawImage(c, this.W * 0.75, this.H - sideH, this.W * 0.5, sideH);
     if (this.heat > 0.4) {
       const gr = ctx.createRadialGradient(this.cx, this.yPad, 0, this.cx, this.yPad, this.laneW * 2.4);
-      gr.addColorStop(0, hexA(mixHex('#ff9a3c', this.theme.glow, 0.4), Math.min(1, 0.3 * (this.heat - 0.4) * flick)));
+      gr.addColorStop(0, hexA(mixHex('#ff9a3c', this.theme.glow, 0.85), Math.min(1, 0.3 * (this.heat - 0.4) * flick)));
       gr.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.globalAlpha = 1;
       ctx.fillStyle = gr;
@@ -848,7 +848,7 @@ export class Playfield {
       const g = s.getContext('2d')!;
       const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
       gr.addColorStop(0, 'rgba(255,240,200,1)');
-      gr.addColorStop(0.18, hexA(mixHex('#ff8a2a', this.theme.glow, 0.3), 0.8));
+      gr.addColorStop(0.18, hexA(mixHex('#ff8a2a', this.theme.glow, 0.85), 0.8));
       gr.addColorStop(1, 'rgba(255,80,0,0)');
       g.fillStyle = gr;
       g.fillRect(0, 0, 32, 32);
