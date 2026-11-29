@@ -25,6 +25,36 @@ describe('dois polegares em notas lado a lado', () => {
   });
 });
 
+describe('toque solto do outro polegar', () => {
+  it('não rouba a tecla da vizinha nem causa erro em cascata', () => {
+    // teclas: pista 1, pista 2, pista 2, arrastar duplo; um toque solto na pista 2 logo antes da primeira
+    const s = new GameSession(
+      makeChart([
+        { b: 0, l: 1, k: 'tap' },
+        { b: 0.75, l: 2, k: 'tap' },
+        { b: 1.13, l: 2, k: 'tap' },
+        { b: 1.5, l: 1, k: 'swipe', d: 'downLeft' },
+        { b: 1.5, l: 2, k: 'swipe', d: 'downLeft' },
+      ], 'extreme', 120),
+      { failOnMiss: true },
+    );
+    s.pointerDown(99, at(0) - 0.2, 1.99); // polegar direito encosta sem querer, longe do instante da tecla
+    s.pointerUp(99, at(0) - 0.15, 1.99);
+    s.pointerDown(1, at(0) + 0.02, 0.68); // polegar esquerdo, fora do centro da pista 1
+    s.flick(1, at(0) + 0.05, 302); // escorrega ao soltar
+    s.pointerUp(1, at(0) + 0.07, 0.8);
+    s.pointerDown(2, at(0.75), 2.34);
+    s.flick(2, at(0.75) + 0.03, 302);
+    s.pointerUp(2, at(0.75) + 0.05, 2.4);
+    s.pointerDown(3, at(1.13), 1.86);
+    s.flick(3, at(1.13) + 0.03, 302); // rola para baixo e para a direita perto do arrastar duplo
+    s.pointerUp(3, at(1.13) + 0.05, 1.9);
+    expect(s.failed).toBe(false);
+    const ev = s.drainEvents().filter((e) => e.type === 'judge');
+    expect(ev.map((e) => (e.type === 'judge' ? `${e.note.index}:${e.judgment}` : ''))).toEqual(['0:perfectPlus', '1:perfectPlus', '2:perfectPlus']);
+  });
+});
+
 describe('notas seguidas na mesma pista', () => {
   it('toque atrasado na primeira nota não rouba a segunda', () => {
     const s = new GameSession(makeChart([{ b: 0, l: 1, k: 'tap' }, { b: 0.34, l: 1, k: 'tap' }]), { failOnMiss: true });

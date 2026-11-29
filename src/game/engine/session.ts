@@ -284,6 +284,7 @@ export class GameSession {
     let ownDt = Infinity;
     let near = -1;
     let nearCost = Infinity;
+    const myLane = this.laneOf(laneX);
     for (let i = this.scanFrom; i < notes.length; i++) {
       const n = notes[i];
       if (n.t - t > this.maxGoodS) break;
@@ -304,6 +305,12 @@ export class GameSession {
         }
         continue;
       }
+      // pista vizinha: só com tempo justo (até o PERFEITO), senão um toque solto "rouba" a tecla do outro
+      // dedo e cada toque seguinte pega a tecla seguinte adiantada, em cascata
+      if (dt * 1000 > (n.kind === 'swipe' ? this.windows.flick.perfect : this.windows.tap.perfect)) continue;
+      // longe do centro da vizinha (> 1 pista) só no caso das teclas juntas: a parceira na pista do dedo
+      // acabou de ser tocada pelo outro dedo
+      if (dl > 1.0 && !this.chordPartnerTaken(n, myLane)) continue;
       const cost = dl + dt / w;
       if (cost < nearCost) {
         nearCost = cost;
@@ -311,6 +318,16 @@ export class GameSession {
       }
     }
     return own >= 0 ? own : near;
+  }
+
+  /** Existe uma tecla no mesmo instante de `n`, na pista `lane`, já tocada (teclas juntas)? */
+  private chordPartnerTaken(n: Note, lane: number): boolean {
+    const notes = this.chart.notes;
+    for (let k = Math.max(0, n.index - 3); k < Math.min(notes.length, n.index + 4); k++) {
+      const m = notes[k];
+      if (m !== n && m.lane === lane && Math.abs(m.t - n.t) < 0.04 && this.states[k].status !== 'pending') return true;
+    }
+    return false;
   }
 
   private greatMs(n: Note): number {
@@ -424,6 +441,9 @@ export class GameSession {
     const notes = this.chart.notes;
     let i = -1;
     let strict = false;
+    // dedo que já acertou uma tecla: o arrasto dele só vale para uma tecla de arrastar bem no instante
+    // (o polegar rolando ao soltar não adianta a tecla de arrastar seguinte)
+    const usedLimit = p && p.used ? this.windows.flick.perfect / 1000 : Infinity;
     if (p && p.armed >= 0 && this.states[p.armed].status === 'pending') {
       const n = notes[p.armed];
       if (Math.abs(t - n.t) <= this.goodWindowS(n)) {
@@ -436,8 +456,10 @@ export class GameSession {
       i = ref === undefined ? this.findNearestFlick(t, angle, false) : this.findCandidate(ref, t, 'flick');
       if (i >= 0) {
         const n = notes[i];
-        // dedo novo que começou na pista da nota: o gesto é para ela (direção errada conta)
-        strict = id === null || (!!p && !p.used && Math.abs(p.downX - n.lane) <= OWN_LANE);
+        // dedo novo que começou na pista da nota, bem no instante dela: o gesto é para ela (direção errada conta)
+        strict =
+          id === null ||
+          (!!p && !p.used && Math.abs(p.downX - n.lane) <= OWN_LANE && Math.abs(t - n.t) * 1000 <= this.windows.flick.perfect);
         if (!matchesDir(angle, (n as { dir: SwipeDir }).dir)) {
           // outra nota de arrastar na janela com a direção certa (swipe duplo, pista vizinha)
           const alt = this.findNearestFlick(t, angle, true);
@@ -453,6 +475,7 @@ export class GameSession {
     if (i < 0) return;
     const note = notes[i];
     if (note.kind !== 'swipe') return;
+    if (!strict && Math.abs(t - note.t) > usedLimit) return;
     const deltaMs = (t - note.t) * 1000;
     const st = this.states[i];
     if (matchesDir(angle, note.dir)) {

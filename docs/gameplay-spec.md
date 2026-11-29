@@ -26,8 +26,9 @@ Valores **efetivamente usados no código** (`src/game/engine/rules.ts`). Origem 
 | Nota de fase | tocar; avança a fase (INTRO → FASE 2 → 3 → 4 → FINAL → MÚSICA COMPLETA) [V] | 1 + bônus |
 
 Qual nota um toque acerta [D, a partir de `SingleTouchCouldClaimAdjacentInteraction` do APK]:
-1. a nota da pista do dedo vem primeiro; a da pista vizinha (até 1,5 pista de distância) só quando a pista do dedo
-   não tem nota agora (dois polegares em notas lado a lado, dedo fora do centro);
+1. a nota da pista do dedo vem primeiro; a da pista vizinha só quando a pista do dedo não tem nota agora, com tempo
+   justo (dentro do PERFEITO) e a até 1 pista do dedo (1,5 quando a parceira de uma tecla dupla na pista do dedo
+   acabou de ser tocada pelo outro polegar). Assim um toque solto não "rouba" a tecla do outro dedo;
 2. na mesma pista vale a nota mais cedo; só passa para a seguinte se a mais cedo já estiver fora do ÓTIMO;
 3. toque sem nota por perto só acende a pista: **não é erro** (polegar encostando sem querer não encerra a partida).
 
