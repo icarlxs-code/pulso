@@ -309,16 +309,36 @@ export class GameController {
   /** Continua a partir de alguns segundos antes do erro, com a contagem de pontos recomeçando dali. */
   continueFromFail(): void {
     if (this.phase !== 'failed' || !this.chart) return;
-    const startAt = Math.max(0, (this.failT ?? this.lastSongT) - 2.5);
+    const startAt = Math.max(0, (this.failT ?? this.lastSongT) - 2);
     this.session = new GameSession(this.chart, { failOnMiss: true, startAt });
     this.failT = null;
     this.hitLog.length = 0;
     this.input.setTarget(this.session);
-    this.input.setEnabled(!this.setup.autoplay);
+    this.input.setEnabled(false);
     this.audio.setMusicFade(1);
-    this.clock.reset();
-    this.audio.play(startAt);
-    this.setPhase('playing');
+    // contagem 3-2-1 com a música parada no ponto, depois toca sozinha (sem precisar tocar na tela)
+    this.setPhase('countdown');
+    let n = 3;
+    this.cb.onCountdown?.(n);
+    this.audio.playSfx('tick', 'ui');
+    this.countdownTimer = window.setInterval(() => {
+      n -= 1;
+      if (n > 0) {
+        this.cb.onCountdown?.(n);
+        this.audio.playSfx('tick', 'ui');
+        return;
+      }
+      window.clearInterval(this.countdownTimer);
+      this.cb.onCountdown?.(0);
+      this.audio.playSfx('go', 'ui');
+      void this.audio.ensure().then(() => {
+        if (this.phase !== 'countdown') return;
+        this.clock.reset();
+        this.audio.play(startAt);
+        this.input.setEnabled(!this.setup.autoplay);
+        this.setPhase('playing');
+      });
+    }, 650);
   }
 
   /** Vê o resultado do erro (fim da partida, como antes). */
