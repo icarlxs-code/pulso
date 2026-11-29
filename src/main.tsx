@@ -1,6 +1,7 @@
 import '@fontsource-variable/outfit';
 import './styles/app.css';
 import './styles/hub.css';
+import './styles/motion.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';

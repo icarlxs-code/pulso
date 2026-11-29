@@ -54,25 +54,41 @@ export function Icon({ name, size = 24, ...rest }: { name: IconName; size?: numb
   );
 }
 
-/** Logotipo do Pulso: onda de pulso dentro de um círculo. */
-export function Logo({ size = 64 }: { size?: number }) {
+/**
+ * Símbolo da HIQUESTAR (original): uma tecla do jogo vista de frente, com duas hastes formando um "H" e a
+ * barra de luz da tecla atravessando no meio. `light` = cor da barra (segue o tema da música).
+ */
+export function Logo({ size = 64, light = '#ff3ea5', tile = '#0d0f14', glyph = '#ffffff' }: { size?: number; light?: string; tile?: string; glyph?: string }) {
+  const id = `hq-${light.replace('#', '')}`;
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-label="Pulso" role="img">
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-label="HIQUESTAR" role="img">
       <defs>
-        <linearGradient id="lg-pulso" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#22d3ee" />
-          <stop offset="1" stopColor="#a855f7" />
+        <linearGradient id={`${id}-t`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#3a3f4b" />
+          <stop offset="0.18" stopColor={tile} />
+          <stop offset="1" stopColor={tile} />
         </linearGradient>
+        <filter id={`${id}-g`} x="-40%" y="-200%" width="180%" height="500%">
+          <feGaussianBlur stdDeviation="2.2" />
+        </filter>
       </defs>
-      <circle cx="32" cy="32" r="29" fill="#0b0d12" stroke="url(#lg-pulso)" strokeWidth="4" />
-      <path
-        d="M10 34h11l4-12 7 22 5-14 3 4h14"
-        fill="none"
-        stroke="url(#lg-pulso)"
-        strokeWidth="4.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <rect x="4" y="6" width="56" height="54" rx="13" fill="#000" opacity="0.35" />
+      <rect x="4" y="3" width="56" height="54" rx="13" fill={`url(#${id}-t)`} />
+      <rect x="15" y="13" width="9" height="35" rx="4.5" fill={glyph} />
+      <rect x="40" y="13" width="9" height="35" rx="4.5" fill={glyph} />
+      <rect x="11" y="27.5" width="42" height="6" rx="3" fill={light} filter={`url(#${id}-g)`} />
+      <rect x="13" y="28.5" width="38" height="4" rx="2" fill="#fff" />
     </svg>
+  );
+}
+
+/** Logotipo completo: símbolo + nome. */
+export function Wordmark({ size = 96, light, dark }: { size?: number; light?: string; dark?: boolean }) {
+  return (
+    <span className={`wordmark${dark ? ' wordmark--dark' : ''}`} style={{ ['--wm' as string]: `${size}px` }}>
+      <Logo size={size} light={light} />
+      <span className="wordmark__name">HIQUESTAR</span>
+      <span className="wordmark__tag">Toque a sua música</span>
+    </span>
   );
 }

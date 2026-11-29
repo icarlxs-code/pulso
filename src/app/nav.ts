@@ -36,7 +36,27 @@ let nav: NavState = { stack: [{ name: 'splash' }], dir: 'none' };
 const listeners = new Set<() => void>();
 const backHandlers: (() => boolean)[] = [];
 
+/**
+ * Transição de saída: copia a tela atual (DOM estático) e anima a cópia saindo enquanto a nova entra.
+ * A tela do jogo (canvas) não é copiada.
+ */
+function ghost(dir: 'forward' | 'back' | 'none'): void {
+  if (typeof document === 'undefined') return;
+  const host = document.querySelector<HTMLElement>('.screen-host');
+  const app = host?.parentElement;
+  if (!host || !app || host.dataset.route === 'game' || host.dataset.route === 'splash') return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const g = host.cloneNode(true) as HTMLElement;
+  g.className = `screen-ghost is-${dir}`;
+  g.setAttribute('aria-hidden', 'true');
+  g.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+  (g as HTMLElement & { inert: boolean }).inert = true;
+  app.appendChild(g);
+  window.setTimeout(() => g.remove(), 420);
+}
+
 function emit(next: NavState): void {
+  if (next.stack[next.stack.length - 1] !== nav.stack[nav.stack.length - 1]) ghost(next.dir);
   nav = next;
   for (const l of listeners) l();
 }

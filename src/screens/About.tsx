@@ -13,13 +13,13 @@ export function About() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-4)' }}>
         <Logo size={56} />
         <div>
-          <strong style={{ fontSize: 'var(--fs-xl)' }}>Pulso</strong>
+          <strong style={{ fontSize: 'var(--fs-xl)' }}>HIQUESTAR</strong>
           <div className="prose">Versão {APP_VERSION}</div>
         </div>
       </div>
       <div className="prose">
         <h2>Créditos</h2>
-        <p>Jogo, código, design e músicas: projeto Pulso. Fonte Outfit (SIL Open Font License).</p>
+        <p>Jogo, código, design e músicas: projeto HIQUESTAR. Fonte Outfit (SIL Open Font License).</p>
         <h2>Músicas</h2>
         <ul>
           {catalog.map((s) => (
@@ -33,7 +33,7 @@ export function About() {
         </p>
         <h2>Privacidade</h2>
         <p>
-          O Pulso não cria conta, não coleta dados pessoais e não envia nada para servidores. Seu nome, recordes e
+          O HIQUESTAR não cria conta, não coleta dados pessoais e não envia nada para servidores. Seu nome, recordes e
           ajustes ficam só neste aparelho. Você pode exportar ou apagar tudo em Ajustes → Dados.
         </p>
         <h2>Termos de uso</h2>

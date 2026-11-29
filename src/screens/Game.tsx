@@ -16,7 +16,7 @@ const TIPS = [
   'Envie músicas ou vídeos do celular: as notas são criadas sozinhas, seguindo bumbo e caixa.',
 ];
 const tipIndex = Math.floor(Math.random() * 1000);
-import { Icon } from '../ui/icons';
+import { Icon, Wordmark } from '../ui/icons';
 
 const HINTS: Record<string, string> = {
   tap: 'Toque quando a nota cobrir a faixa',
@@ -193,7 +193,9 @@ export function Game({
               <span />
               <span />
             </div>
-            <div className="load-splash__logo">PULSO</div>
+            <div className="load-splash__logo">
+              <Wordmark size={84} light={song.theme.glow} dark />
+            </div>
             <div className="load-splash__bar" aria-hidden="true">
               <i />
             </div>

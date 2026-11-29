@@ -67,7 +67,16 @@ export function Results({ data }: { data: ResultsData }) {
   const medalLabel = summary.medal ? MEDALS.find((m) => m.id === summary.medal)!.label : null;
 
   return (
-    <main className="screen results" style={{ ['--theme-bg2' as string]: song.theme.bg2 }}>
+    <main
+      className="screen results"
+      style={{
+        ['--theme-bg2' as string]: song.theme.bg2,
+        ['--album-bg' as string]: song.theme.bg,
+        ['--album-bg2' as string]: song.theme.bg2,
+        ['--album-accent' as string]: song.theme.accent,
+        ['--album-glow' as string]: song.theme.glow,
+      }}
+    >
       <h1 className="results__title">{song.title}</h1>
       <div className="results__artist">{song.artist}</div>
       <DifficultyBadge d={difficulty} />
@@ -234,12 +243,15 @@ export function Results({ data }: { data: ResultsData }) {
       <div className="actions-row">
         <Button
           variant="secondary"
+          className="pill-outline"
           icon="restart"
           onClick={() => navigate({ name: 'game', songId: song.id, difficulty, tutorial: song.tutorial && difficulty === 'normal' }, { replace: true })}
         >
           Repetir
         </Button>
-        <Button onClick={() => back()}>Continuar</Button>
+        <Button className="pill-white" onClick={() => back()}>
+          Continuar
+        </Button>
       </div>
     </main>
   );

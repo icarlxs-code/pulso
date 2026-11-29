@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { navigate } from '../app/nav';
 import { boot, getState } from '../app/store';
-import { Logo } from '../ui/icons';
+import { Wordmark } from '../ui/icons';
 
 /** Abertura: carrega dados salvos e catálogo, depois decide entre onboarding e início. */
 export function Splash() {
@@ -18,12 +18,15 @@ export function Splash() {
     };
   }, []);
   return (
-    <main className="screen splash" aria-busy="true">
-      <div className="splash__logo">
-        <Logo size={96} />
+    <main className="screen splash splash--brand" aria-busy="true">
+      <div className="splash__rings" aria-hidden="true">
+        <span />
+        <span />
+        <span />
       </div>
-      <h1 className="brand-word">Pulso</h1>
-      <p className="tagline">Sinta cada batida</p>
+      <h1 className="splash__mark">
+        <Wordmark size={112} dark />
+      </h1>
     </main>
   );
 }

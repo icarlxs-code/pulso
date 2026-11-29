@@ -1,7 +1,7 @@
 {
-  "name": "Pulso",
-  "short_name": "Pulso",
-  "description": "Jogo de ritmo de três pistas: toque, segure e deslize no tempo da música.",
+  "name": "HIQUESTAR",
+  "short_name": "HIQUESTAR",
+  "description": "HIQUESTAR: toque a sua música. Jogo de ritmo de três pistas: toque, segure e deslize no tempo.",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",

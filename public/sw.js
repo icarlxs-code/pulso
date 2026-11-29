@@ -1,5 +1,5 @@
 // Service worker do Pulso: guarda o app e as músicas já abertas para jogar sem conexão.
-const VERSION = 'pulso-v4';
+const VERSION = 'pulso-v5';
 const CORE = ['./', './index.html', './manifest.webmanifest', './songs/catalog.json'];
 
 self.addEventListener('install', (e) => {

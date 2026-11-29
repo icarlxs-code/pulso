@@ -325,7 +325,7 @@ export function Upload() {
     <main className="screen upload">
       <ScreenHeader title="Enviar música" onBack={() => back()} />
       <p className="prose">
-        Escolha uma música do seu aparelho. O Pulso escuta os graves, médios e agudos, encontra cada batida e cria as
+        Escolha uma música do seu aparelho. O HIQUESTAR escuta os graves, médios e agudos, encontra cada batida e cria as
         notas nas três dificuldades. Sons esticados viram notas longas. A música fica só neste aparelho.
       </p>
       <label className={`pick${busy ? ' is-busy' : ''}`}>
@@ -358,7 +358,7 @@ export function Upload() {
         <span>{coverPick ? 'Trocar a capa' : 'Capa da música (opcional)'}</span>
       </label>
       <p className="prose upload__hint">
-        Aceita áudio (MP3, M4A, WAV…) ou vídeo (MP4, MOV, WEBM): do vídeo o Pulso tira só o som. As batidas e as notas
+        Aceita áudio (MP3, M4A, WAV…) ou vídeo (MP4, MOV, WEBM): do vídeo o HIQUESTAR tira só o som. As batidas e as notas
         são encontradas sozinhas, sem você marcar nada. A capa gira no disco do placar durante a partida.
       </p>
 
