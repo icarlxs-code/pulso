@@ -54,30 +54,21 @@ export function Icon({ name, size = 24, ...rest }: { name: IconName; size?: numb
   );
 }
 
-/**
- * Símbolo da HIQUESTAR (original): uma tecla do jogo vista de frente, com duas hastes formando um "H" e a
- * barra de luz da tecla atravessando no meio. `light` = cor da barra (segue o tema da música).
- */
-export function Logo({ size = 64, light = '#ff3ea5', tile = '#0d0f14', glyph = '#ffffff' }: { size?: number; light?: string; tile?: string; glyph?: string }) {
-  const id = `hq-${light.replace('#', '')}`;
+/** Símbolo da HIQUESTAR (logo do usuário): "H" arredondado com a barra vazada no meio. */
+export function Logo({ size = 64, light, glyph = '#ffffff' }: { size?: number; light?: string; tile?: string; glyph?: string }) {
+  const id = `hq-${(light ?? 'none').replace('#', '')}`;
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-label="HIQUESTAR" role="img">
+    <svg width={size} height={size} viewBox="0 0 100 100" aria-label="HIQUESTAR" role="img">
       <defs>
-        <linearGradient id={`${id}-t`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#3a3f4b" />
-          <stop offset="0.18" stopColor={tile} />
-          <stop offset="1" stopColor={tile} />
-        </linearGradient>
-        <filter id={`${id}-g`} x="-40%" y="-200%" width="180%" height="500%">
-          <feGaussianBlur stdDeviation="2.2" />
-        </filter>
+        <mask id={`${id}-m`}>
+          <rect x="0" y="0" width="100" height="100" rx="24" fill="#fff" />
+          <rect x="37" y="-10" width="26" height="45" rx="3" fill="#000" />
+          <rect x="37" y="65" width="26" height="45" rx="3" fill="#000" />
+          <rect x="29" y="45.5" width="42" height="9" rx="4.5" fill="#000" />
+        </mask>
       </defs>
-      <rect x="4" y="6" width="56" height="54" rx="13" fill="#000" opacity="0.35" />
-      <rect x="4" y="3" width="56" height="54" rx="13" fill={`url(#${id}-t)`} />
-      <rect x="15" y="13" width="9" height="35" rx="4.5" fill={glyph} />
-      <rect x="40" y="13" width="9" height="35" rx="4.5" fill={glyph} />
-      <rect x="11" y="27.5" width="42" height="6" rx="3" fill={light} filter={`url(#${id}-g)`} />
-      <rect x="13" y="28.5" width="38" height="4" rx="2" fill="#fff" />
+      <rect x="2" y="2" width="96" height="96" rx="28" fill={glyph} mask={`url(#${id}-m)`} />
+      {light && <rect x="29" y="45.5" width="42" height="9" rx="4.5" fill={light} opacity="0.9" />}
     </svg>
   );
 }
@@ -86,7 +77,7 @@ export function Logo({ size = 64, light = '#ff3ea5', tile = '#0d0f14', glyph = '
 export function Wordmark({ size = 96, light, dark }: { size?: number; light?: string; dark?: boolean }) {
   return (
     <span className={`wordmark${dark ? ' wordmark--dark' : ''}`} style={{ ['--wm' as string]: `${size}px` }}>
-      <Logo size={size} light={light} />
+      <Logo size={size} light={light} glyph={dark ? '#111318' : '#ffffff'} />
       <span className="wordmark__name">HIQUESTAR</span>
       <span className="wordmark__tag">Toque a sua música</span>
     </span>
