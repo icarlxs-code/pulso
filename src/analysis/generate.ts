@@ -47,7 +47,10 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string, seed =
   const tempo = a.tempo ?? { offset: a.offset, bpm: a.bpm, beatsPerBar: 4, changes: [] };
   const beatOf = (t: number) => timeToBeat(tempo, t);
   const start = Math.max(a.firstSound + 0.3, 1.8);
-  const end = a.duration - 1.2;
+  // como no original: partidas de ~1:30. Se a música for mais longa, o fim vai para um trecho calmo
+  // (pouca energia e poucos ataques), num início de compasso entre 80 e 100 s; depois disso a música
+  // some em fade de ~7 s.
+  const end = chooseEnd(a);
   const stageTimes = [...a.sectionTimes.filter((t) => t > start + 6 && t < end - 6).slice(0, 4), end - 0.3];
   const clear = d === 'normal' ? 0.75 : 0.5;
   const energyAt = (t: number) => a.energy[Math.min(a.energy.length - 1, Math.max(0, Math.floor(t)))] ?? 0.5;
@@ -141,7 +144,9 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string, seed =
       if (next - (o.t + sus) >= 0.3 && rnd() < P.endFlickRate) n.d = P.dirs[Math.floor(rnd() * P.dirs.length)];
     }
     if (n.k === 'tap') {
-      const accent = o.strength > 0.8 || (o.band === 'high' && o.strength > 0.6);
+      // swipe nos acentos: prato, ataques muito fortes e o início de cada frase (compasso 1 de 4)
+      const phraseStart = o.grid === 1 && o.beat !== undefined && Math.round(o.beat) % 16 === 0;
+      const accent = o.strength > 0.8 || o.kind === 'cymbal' || phraseStart || (o.band === 'high' && o.strength > 0.6);
       const phraseEnd = next - o.t > 0.9;
       if (rnd() < P.swipeRate * (accent ? 2.2 : 1) * (phraseEnd ? 1.6 : 1)) {
         n.k = 'swipe';
@@ -203,6 +208,30 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string, seed =
   }
 
   return raw;
+}
+
+/** Fim da partida: a música inteira se for curta; senão um ponto calmo entre 80 e 100 s. */
+export function chooseEnd(a: Analysis): number {
+  const full = a.duration - 1.2;
+  if (a.duration <= 105) return full;
+  const lo = 80, hi = Math.min(100, a.duration - 9);
+  const strong = a.onsets.filter((o) => o.strength > 0.3).map((o) => o.t);
+  const density = (t: number) => strong.filter((x) => x > t - 3 && x < t + 3).length / 6;
+  const energy = (t: number) => {
+    let s = 0, n = 0;
+    for (let k = Math.floor(t - 3); k <= Math.ceil(t + 5); k++) if (a.energy[k] !== undefined) { s += a.energy[k]; n++; }
+    return n ? s / n : 1;
+  };
+  const beats = a.beats?.length ? a.beats : [];
+  const cands = beats.filter((t, i) => i % 4 === 0 && t >= lo && t <= hi);
+  if (!cands.length) for (let t = lo; t <= hi; t += 2) cands.push(t);
+  const maxD = Math.max(1, ...cands.map(density));
+  let best = cands[0], bestSc = Infinity;
+  for (const t of cands) {
+    const sc = energy(t) + density(t) / maxD + (Math.abs(t - 90) / 40) * 0.3;
+    if (sc < bestSc) { bestSc = sc; best = t; }
+  }
+  return best;
 }
 
 function occupied(n: RawNote): number[] {

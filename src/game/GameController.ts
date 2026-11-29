@@ -367,6 +367,9 @@ export class GameController {
       this.audio.setMusicFade(0, 0.5);
       this.audio.playSfx('miss', 'sfx');
       if (this.setup.settings.haptics) navigator.vibrate?.([40, 60, 40]);
+    } else {
+      // música completa: a música vai sumindo em ~7 s enquanto aparece MÚSICA COMPLETA
+      this.audio.setMusicFade(0, 7);
     }
     const info: FinishInfo = {
       stats: s.stats(),
@@ -378,7 +381,7 @@ export class GameController {
     this.finishTimer = window.setTimeout(() => {
       this.setPhase('finished');
       this.cb.onFinish(info);
-    }, s.failed ? 1600 : this.setup.settings.reduceMotion ? 900 : 2300);
+    }, s.failed ? 1600 : this.setup.settings.reduceMotion ? 2500 : 5200);
   }
 
   /** Ganchos para testes de interface (usados só em desenvolvimento, via window.__pulso). */

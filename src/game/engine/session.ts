@@ -456,7 +456,9 @@ export class GameSession {
     // completa (as batidas de hold que faltavam não pontuam e o julgamento do fim cai).
     const dur = note.end - note.t;
     const remaining = -deltaMs / 1000;
-    const lenient = remaining <= Math.max(HOLD_EARLY_MIN_S, dur * HOLD_EARLY_FRACTION);
+    // como nos vídeos de referência: depois de acertar a cabeça, soltar antes nunca é erro; quanto mais
+    // cedo, menor o julgamento do fim e menos batidas de hold pontuam
+    const lenient = remaining <= Math.max(HOLD_EARLY_MIN_S, dur * HOLD_EARLY_FRACTION) || remaining > 0;
     if (note.endDir) {
       // Soltou sem deslizar: perto do fim vale ÓTIMO; um pouco antes vale BOM.
       j = -deltaMs <= w.great ? 'great' : lenient ? 'good' : 'miss';

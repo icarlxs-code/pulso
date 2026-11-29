@@ -5,7 +5,17 @@ import { GameController, type FinishInfo, type GamePhase } from '../game/GameCon
 import { DIFFICULTY_RULES } from '../game/engine/rules';
 import type { Difficulty, NoteKind } from '../game/engine/types';
 import { formatScore } from '../game/render/Playfield';
-import { Button, ConfirmDialog, DifficultyBadge, IconButton, Spinner } from '../ui/components';
+import { Button, ConfirmDialog, DifficultyBadge, IconButton } from '../ui/components';
+
+const TIPS = [
+  'Use os dois polegares: o esquerdo cuida da esquerda e do centro, o direito da direita e do centro.',
+  'Na nota longa, segurar um pouco já vale; segurar até o fim dá a pontuação completa.',
+  'Cada PERFEITO em sequência esquenta a tela e sobe o multiplicador até ×5.',
+  'Um erro encerra a partida, mas as estrelas contam pelo que você já fez.',
+  'Calibre o som e a imagem em Ajustes com o fone que você usa para jogar.',
+  'Envie músicas ou vídeos do celular: as notas são criadas sozinhas, seguindo bumbo e caixa.',
+];
+const tipIndex = Math.floor(Math.random() * 1000);
 import { Icon } from '../ui/icons';
 
 const HINTS: Record<string, string> = {
@@ -177,9 +187,21 @@ export function Game({
         )}
 
         {phase === 'loading' && (
-          <div className="game__overlay game__overlay--dim">
-            <Spinner label={`Carregando ${song.title}…`} />
-            <Button variant="ghost" onClick={() => back()}>
+          <div className="load-splash" role="status" aria-label={`Carregando ${song.title}`} style={{ ['--album-accent' as string]: song.theme.accent }}>
+            <div className="load-splash__rings" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+            <div className="load-splash__logo">PULSO</div>
+            <div className="load-splash__bar" aria-hidden="true">
+              <i />
+            </div>
+            <p className="load-splash__tip">
+              <strong>Você sabia?</strong>
+              {TIPS[tipIndex % TIPS.length]}
+            </p>
+            <Button variant="ghost" onClick={() => back()} style={{ color: '#111318' }}>
               Cancelar
             </Button>
           </div>

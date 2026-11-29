@@ -89,6 +89,8 @@ export class Playfield {
   private embers: { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; ph: number }[] = [];
   private emberAcc = 0;
   private failT0 = -1;
+  /** Explosão de marco de sequência (×2…×5). */
+  private burst: { t0: number; mult: number; color: string } | null = null;
   private bgLayers: { off: HTMLCanvasElement; on: HTMLCanvasElement } | null = null;
   private glowGrad: { hitBelow: CanvasGradient; hitAbove: CanvasGradient; missBelow: CanvasGradient; missAbove: CanvasGradient } | null = null;
   private flareGrad: CanvasGradient | null = null;
@@ -231,6 +233,9 @@ export class Playfield {
           break;
         }
         case 'streak':
+          if (e.multiplierChanged && e.multiplier > 1 && !e.broken) {
+            this.burst = { t0: now, mult: e.multiplier, color: toneColor(e.milestone?.tone ?? 'purple') };
+          }
           if (e.announce) {
             this.streakText = {
               text: `${e.streak} EM SEQUÊNCIA`,
@@ -292,6 +297,7 @@ export class Playfield {
     this.stageBanner = null;
     this.completeT0 = -1;
     this.failT0 = -1;
+    this.burst = null;
     this.heat = 0;
     this.embers.length = 0;
     this.holdingLanes.clear();
@@ -332,6 +338,7 @@ export class Playfield {
     ctx.globalAlpha = fade;
     ctx.drawImage(this.trackLayer, 0, 0, this.W, this.H);
     this.drawFire(now);
+    if (session && mode === 'playing') this.drawHeatFx(t, now, session);
     this.drawLaneGlows(now);
     this.drawRails(t);
     if (session) {
@@ -348,6 +355,7 @@ export class Playfield {
     this.drawJudgment(now);
     if (mode === 'ready') this.dim(0.45);
     else this.drawHud(hud, t, session, now);
+    if (this.burst) this.drawBurst(now);
     if (this.completeT0 > 0 && now > this.completeT0) this.drawComplete(now - this.completeT0);
     if (this.failT0 > 0) this.drawFail(now - this.failT0);
   }
@@ -816,6 +824,94 @@ export class Playfield {
       ctx.fillStyle = gr;
       ctx.fillRect(0, this.yPad - this.laneW * 2.4, this.W, this.laneW * 4.8);
     }
+    ctx.restore();
+  }
+
+  /**
+   * Animação da sequência: a pista pulsa na batida, colunas de luz sobem nas laterais seguindo a música e
+   * um halo cresce no placar. Tudo proporcional à febre: sem sequência, nada disso aparece.
+   */
+  private drawHeatFx(t: number, now: number, s: GameSession): void {
+    const h = this.heat;
+    if (h < 0.08 || this.settings.reduceFlash) return;
+    const ctx = this.ctx;
+    const spb = 60 / s.chart.tempo.bpm;
+    const ph = ((t - s.chart.tempo.offset) / spb) % 1;
+    const pump = ph < 0 ? 0 : Math.exp(-ph * 6);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    // pista pulsando na batida
+    ctx.globalAlpha = h * 0.16 * pump;
+    this.quad(ctx, this.uBottom, 1.02, -0.5, 2.5);
+    ctx.fillStyle = this.theme.glow;
+    ctx.fill();
+    // colunas de luz nas laterais, seguindo graves e médios
+    const bars = 9;
+    const e = this.bands[0] * 0.6 + this.bands[1] * 0.4;
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < bars; k++) {
+        const x = side < 0 ? (k + 0.5) * (this.W * 0.13 / bars) : this.W - (k + 0.5) * (this.W * 0.13 / bars);
+        const wob = 0.55 + 0.45 * Math.sin(now * (5 + k) + k * 1.7 + (side > 0 ? 1 : 0));
+        const len = this.H * (0.12 + 0.55 * h * (0.35 + 0.65 * e) * wob) * (0.7 + 0.3 * pump);
+        const g = ctx.createLinearGradient(0, this.H, 0, this.H - len);
+        g.addColorStop(0, hexA(this.theme.glow, 0.55 * h));
+        g.addColorStop(1, hexA(this.theme.glow, 0));
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = g;
+        ctx.fillRect(x - 2, this.H - len, 4, len);
+      }
+    }
+    // halo do placar (como nos vídeos: o disco ganha um anel branco forte quando a sequência está alta)
+    const R = this.fieldW * field.scoreRadiusW;
+    const cy = this.H * field.scoreCenterY;
+    ctx.globalAlpha = Math.max(0, h - 0.35) * (0.55 + 0.45 * pump);
+    ctx.lineWidth = R * 0.18;
+    ctx.strokeStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(this.cx, cy, R * (1.12 + 0.05 * pump), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Marco de sequência: onda de choque saindo do placar, clarão e o multiplicador gigante. */
+  private drawBurst(now: number): void {
+    const b = this.burst!;
+    const age = now - b.t0;
+    if (age > 1.1) {
+      this.burst = null;
+      return;
+    }
+    const ctx = this.ctx;
+    const cy = this.H * field.scoreCenterY;
+    const R = this.fieldW * field.scoreRadiusW;
+    ctx.save();
+    if (!this.settings.reduceFlash) {
+      ctx.globalAlpha = Math.max(0, 0.35 - age) * 0.9;
+      ctx.fillStyle = b.color;
+      ctx.fillRect(0, 0, this.W, this.H);
+    }
+    for (let k = 0; k < 2; k++) {
+      const a2 = age - k * 0.12;
+      if (a2 < 0) continue;
+      const r = R * (1 + a2 * 6);
+      ctx.globalAlpha = Math.max(0, 1 - a2 / 0.8);
+      ctx.lineWidth = R * 0.12 * (1 - a2 / 0.9);
+      ctx.strokeStyle = k ? '#ffffff' : b.color;
+      ctx.beginPath();
+      ctx.arc(this.cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const pop = age < 0.15 ? 0.4 + (age / 0.15) * 0.9 : 1.3 - Math.min(0.3, (age - 0.15) * 0.8);
+    ctx.globalAlpha = Math.min(1, Math.max(0, (1.1 - age) / 0.35));
+    ctx.translate(this.cx, this.H * 0.46);
+    ctx.scale(pop, pop);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${font.weight.medium} ${Math.round(this.fieldW * 0.2)}px ${font.family}`;
+    ctx.shadowColor = b.color;
+    ctx.shadowBlur = 30;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(`×${b.mult}`, 0, 0);
     ctx.restore();
   }
 

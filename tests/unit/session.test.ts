@@ -126,13 +126,13 @@ describe('hold', () => {
     expect(s.states[0].status).toBe('done');
   });
 
-  it('soltar cedo quebra o hold', () => {
+  it('soltar cedo não erra: o fim vale BOM e as batidas restantes não pontuam', () => {
     const s = session([{ b: 0, l: 1, k: 'hold', e: 4 }]);
     s.pointerDown(1, at(0), 1);
     s.update(at(1));
     s.pointerUp(1, at(1), 1);
-    expect(judges(s.drainEvents())).toEqual(['head:perfectPlus', 'tail:miss']);
-    expect(s.states[0].status).toBe('broken');
+    expect(judges(s.drainEvents())).toEqual(['head:perfectPlus', 'tail:good']);
+    expect(s.states[0].status).toBe('done');
   });
 
   it('soltar um pouco antes do fim ainda conta com a categoria do desvio', () => {
@@ -328,11 +328,15 @@ describe('margem para soltar a nota longa', () => {
     const tail = s.drainEvents().find((e) => e.type === 'judge' && e.part === 'tail');
     expect(tail && tail.type === 'judge' && tail.judgment).toBe('good');
   });
-  it('soltar logo no começo ainda é erro', () => {
+  it('segurar só um pouco já vale (sem a pontuação completa)', () => {
     const s = new GameSession(makeChart(notes), { failOnMiss: true });
     s.pointerDown(1, 1.0, 0);
     s.pointerUp(1, 1.3, 0);
-    expect(s.failed).toBe(true);
+    expect(s.failed).toBe(false);
+    const full = new GameSession(makeChart(notes));
+    full.pointerDown(1, 1.0, 0);
+    full.update(3.1);
+    expect(s.score).toBeLessThan(full.score);
   });
 });
 
