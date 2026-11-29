@@ -119,6 +119,7 @@ export function Home() {
         <SoonChip icon="user" label="Amigos" />
         <SoonChip icon="sparkle" label="Eventos" />
       </div>
+      <p className="build-stamp">Versão de {__BUILD__}</p>
     </main>
   );
 }

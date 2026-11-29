@@ -17,6 +17,14 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     navigator.serviceWorker
       .register('./sw.js', { updateViaCache: 'none' })
       .then((reg) => {
+        // quando uma versão nova assume, recarrega uma vez para mostrar tudo atualizado
+        let reloaded = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (reloaded) return;
+          reloaded = true;
+          location.reload();
+        });
+        void reg.update();
         document.addEventListener('visibilitychange', () => {
           if (!document.hidden) void reg.update();
         });

@@ -1,5 +1,5 @@
 // Service worker do Pulso: guarda o app e as músicas já abertas para jogar sem conexão.
-const VERSION = 'pulso-v2';
+const VERSION = 'pulso-v3';
 const CORE = ['./', './index.html', './manifest.webmanifest', './songs/catalog.json'];
 
 self.addEventListener('install', (e) => {
@@ -18,8 +18,9 @@ self.addEventListener('fetch', (e) => {
   const isCatalog = req.url.endsWith('catalog.json');
   // catálogo: rede primeiro (novidades); demais arquivos: cache primeiro (áudio e charts são imutáveis por versão)
   if (isCatalog || req.mode === 'navigate') {
+    // sempre do servidor, sem cache do navegador: abre direto na última versão publicada
     e.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           const copy = res.clone();
           caches.open(VERSION).then((c) => c.put(req, copy));

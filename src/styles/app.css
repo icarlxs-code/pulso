@@ -2180,3 +2180,10 @@ input[type='range']::-moz-range-thumb {
   font-weight: var(--fw-bold);
   letter-spacing: 0.04em;
 }
+
+.build-stamp {
+  margin: var(--s-3) 0 0;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+}
