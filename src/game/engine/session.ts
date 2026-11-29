@@ -322,7 +322,8 @@ export class GameSession {
         const notes = this.chart.notes;
         for (let k = this.scanFrom; k < notes.length && notes[k].t <= t + w; k++) {
           const n = notes[k];
-          if (this.states[k].status !== 'pending' || Math.abs(n.t - t) > w || n.kind === 'stage') continue;
+          // arrastar não é julgado por toque: só pelo movimento (um toque de outro dedo não o erra)
+          if (this.states[k].status !== 'pending' || Math.abs(n.t - t) > w || n.kind === 'stage' || n.kind === 'swipe') continue;
           const st = this.states[k];
           st.status = 'missed';
           st.judgment = 'miss';
@@ -410,6 +411,8 @@ export class GameSession {
       const ref = p ? p.downX : laneX;
       i = ref === undefined ? this.findNearestFlick(t, angle) : this.findCandidate(ref, t, 'flick');
     }
+    // o dedo pode ter começado numa pista vizinha: vale a nota de arrastar mais próxima no tempo
+    if (i < 0) i = this.findNearestFlick(t, angle);
     if (i < 0) return;
     const note = this.chart.notes[i];
     if (note.kind !== 'swipe') return;
