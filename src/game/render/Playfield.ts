@@ -368,11 +368,25 @@ export class Playfield {
     const ctx = c.getContext('2d')!;
     ctx.scale(this.dpr, this.dpr);
     const g = ctx.createRadialGradient(this.cx, this.H * 0.12, 0, this.cx, this.H * 0.12, this.H * 1.05);
-    g.addColorStop(0, mixHex('#1a1d26', this.theme.bg2, 0.25 + lit * 0.75));
-    g.addColorStop(0.45, mixHex('#0c0e14', this.theme.bg, 0.35 + lit * 0.65));
-    g.addColorStop(1, '#050608');
+    g.addColorStop(0, mixHex(this.theme.bg2, this.theme.glow, 0.25 + lit * 0.45));
+    g.addColorStop(0.5, mixHex(this.theme.bg2, this.theme.accent, lit * 0.35));
+    g.addColorStop(1, mixHex(this.theme.bg, this.theme.bg2, 0.35 + lit * 0.4));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, this.W, this.H);
+    // anéis concêntricos saindo do placar
+    {
+      const cy = this.H * field.scoreCenterY;
+      ctx.save();
+      for (let k = 1; k <= 7; k++) {
+        const rr = this.fieldW * field.scoreRadiusW * (1 + k * 0.62);
+        ctx.beginPath();
+        ctx.arc(this.cx, cy, rr, 0, Math.PI * 2);
+        ctx.lineWidth = Math.max(2, this.W * 0.006) * (1 + lit);
+        ctx.strokeStyle = `rgba(255,255,255,${(0.1 + lit * 0.08) * (1 - k / 9)})`;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     if (rays) {
       ctx.translate(this.cx, this.H * 0.12);
       ctx.globalAlpha = 0.08;
@@ -487,7 +501,7 @@ export class Playfield {
     // zona de acerto
     const L = field.noteLength / 2;
     this.quad(ctx, -L, L, -0.48, 2.48);
-    ctx.fillStyle = 'rgba(18,22,32,0.72)';
+    ctx.fillStyle = hexA(mixHex(this.theme.accent, this.theme.bg2, 0.3), 0.9);
     ctx.fill();
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = hexA(this.theme.accent, 0.65);
@@ -1148,8 +1162,9 @@ export class Playfield {
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
     if (!this.ringGrad) {
       const ring = ctx.createLinearGradient(cx, cy - R, cx, cy + R);
-      ring.addColorStop(0, mixHex('#9aa3b3', this.theme.accent, 0.5));
-      ring.addColorStop(1, mixHex('#4b5260', this.theme.accent, 0.35));
+      // aro branco grosso, como nas referências
+      ring.addColorStop(0, '#ffffff');
+      ring.addColorStop(1, mixHex('#ffffff', this.theme.accent, 0.18));
       this.ringGrad = ring;
     }
     ctx.fillStyle = this.ringGrad;

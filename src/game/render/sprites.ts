@@ -300,6 +300,9 @@ export class SpriteBank {
 
 /** Cor hexadecimal com transparência. */
 export function hexA(hex: string, a: number): string {
+  // aceita também rgb(r,g,b) (o resultado de mixHex); antes isso virava preto
+  const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(hex);
+  if (m) return `rgba(${m[1]},${m[2]},${m[3]},${a})`;
   const h = hex.replace('#', '');
   const n = parseInt(h.length === 3 ? h.replace(/(.)/g, '$1$1') : h, 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;

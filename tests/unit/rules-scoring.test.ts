@@ -167,3 +167,11 @@ describe('gesto de swipe', () => {
     expect(f && nearestDir(f.angle)).toBe('right');
   });
 });
+
+import { hexA, mixHex } from '../../src/game/render/sprites';
+describe('cores', () => {
+  it('transparência funciona em cor misturada (antes virava preto)', () => {
+    expect(hexA(mixHex('#ff0000', '#0000ff', 0.5), 0.5)).toBe('rgba(128,0,128,0.5)');
+    expect(hexA('#38bdf8', 1)).toBe('rgba(56,189,248,1)');
+  });
+});
