@@ -313,6 +313,8 @@ export class GameController {
     const startAt = Math.max(0, (this.failT ?? this.lastSongT) - 3);
     this.session.revive();
     this.failT = null;
+    // tira o ERROU da tela: a partida continua normal
+    this.renderer.resetEffects();
     this.input.setEnabled(false);
     this.audio.setMusicFade(1);
     // contagem 3-2-1 com a música parada no ponto, depois toca sozinha (sem precisar tocar na tela)
