@@ -6,6 +6,9 @@ import { Wordmark } from '../ui/icons';
 /** Abertura: carrega dados salvos e catálogo, depois decide entre onboarding e início. */
 export function Splash() {
   useEffect(() => {
+    // o fundo do navegador (atrás do app, inclusive na barra inferior) acompanha a abertura, sem faixa escura
+    const prev = document.documentElement.style.background;
+    document.documentElement.style.background = '#e6e8ee';
     let alive = true;
     const minDelay = new Promise((r) => setTimeout(r, 900));
     Promise.all([boot(), minDelay]).then(() => {
@@ -15,6 +18,7 @@ export function Splash() {
     });
     return () => {
       alive = false;
+      document.documentElement.style.background = prev;
     };
   }, []);
   return (

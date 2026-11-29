@@ -224,6 +224,7 @@ export function Home() {
         ['--album-bg2' as string]: song.theme.bg2,
         ['--album-accent' as string]: song.theme.accent,
         ['--album-glow' as string]: song.theme.glow,
+        ['--album-cover' as string]: `url("${coverUrl(song)}")`,
       }}
     >
       <div className="hub__bg" aria-hidden="true" key={`bg-${song.id}`} />

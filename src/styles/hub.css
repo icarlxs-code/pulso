@@ -19,6 +19,17 @@
   animation: hub-bg-in 0.6s var(--ease-out);
 }
 
+/* a capa do álbum vira o fundo: borrada e escura, com as cores do próprio álbum por cima */
+.hub__bg::before {
+  content: '';
+  position: absolute;
+  inset: -8%;
+  background: var(--album-cover, none) center / cover no-repeat;
+  filter: blur(28px) saturate(1.25);
+  opacity: 0.55;
+  transform: scale(1.1);
+}
+
 .hub__bg::after {
   /* luz que passeia devagar */
   content: '';

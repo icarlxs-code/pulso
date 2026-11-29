@@ -11,6 +11,7 @@ import { Icon } from '../ui/icons';
 
 type LiveOnset = { t: number; band: 'low' | 'mid' | 'high'; s: number; sus: number };
 type Phase = 'idle' | 'decoding' | 'analyzing' | 'saving' | 'done' | 'error';
+type SongResult = { id: string; bpm: number; counts: Record<Difficulty, number>; steady: boolean };
 
 const BAND_COLOR = { low: '#f472b6', mid: '#22d3ee', high: '#fde047' } as const;
 const BAND_ROW = { low: 0.78, mid: 0.5, high: 0.22 } as const;
@@ -148,7 +149,8 @@ export function Upload() {
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
   const [name, setName] = useState('');
-  const [result, setResult] = useState<{ id: string; bpm: number; counts: Record<Difficulty, number>; steady: boolean } | null>(null);
+  const [results, setResults] = useState<SongResult[]>([]);
+  const [queue, setQueue] = useState({ done: 0, total: 0 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const peaksRef = useRef<Float32Array | null>(null);
   const onsetsRef = useRef<LiveOnset[]>([]);
@@ -203,9 +205,8 @@ export function Upload() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  const pick = async (file: File) => {
-    setError('');
-    setResult(null);
+  /** Analisa e salva uma música. Lança erro se não der; quem chama decide o que mostrar. */
+  const processOne = async (file: File): Promise<SongResult> => {
     setName(file.name.replace(/\.[^.]+$/, ''));
     onsetsRef.current = [];
     progRef.current = 0;
@@ -213,7 +214,7 @@ export function Upload() {
     setStage(isVideo(file) ? 'Tirando o áudio do vídeo…' : 'Abrindo a música…');
     savedRef.current = null;
     setProgress(0.02);
-    try {
+    {
       const ctx = await audio.ensure();
       const bytes = await file.arrayBuffer();
       // metadados do arquivo (MP3 ID3 / M4A): título, artista e capa do álbum
@@ -311,13 +312,29 @@ export function Upload() {
       await addUserSong(rec);
       savedRef.current = rec;
       if (!coverRef.current) setCoverPick(cover);
-      setResult({ id, bpm: a.bpm, counts, steady: a.steady });
       setProgress(1);
-      setPhase('done');
-    } catch (e) {
-      setError((e as Error).message || 'Não foi possível analisar a música.');
-      setPhase('error');
+      return { id, bpm: a.bpm, counts, steady: a.steady };
     }
+  };
+
+  /** Envio em lote: as músicas são analisadas uma por vez; uma com erro não para as outras. */
+  const pickMany = async (files: File[]) => {
+    setError('');
+    setResults([]);
+    const ok: SongResult[] = [];
+    const bad: string[] = [];
+    for (const [i, f] of files.entries()) {
+      setQueue({ done: i, total: files.length });
+      try {
+        ok.push(await processOne(f));
+      } catch (e) {
+        bad.push(`${f.name}: ${(e as Error).message || 'não foi possível analisar.'}`);
+      }
+    }
+    setQueue({ done: files.length, total: files.length });
+    setResults(ok);
+    setError(bad.join('\n'));
+    setPhase(ok.length ? 'done' : 'error');
   };
 
   const busy = phase === 'decoding' || phase === 'analyzing' || phase === 'saving';
@@ -332,16 +349,17 @@ export function Upload() {
         <input
           id="upload-file"
           type="file"
+          multiple
           accept="audio/*,video/*,.mp3,.m4a,.wav,.ogg,.aac,.flac,.mp4,.mov,.webm"
           disabled={busy}
           onChange={(e) => {
-            const f = e.target.files?.[0];
+            const files = Array.from(e.target.files ?? []);
             e.target.value = '';
-            if (f) void pick(f);
+            if (files.length) void pickMany(files);
           }}
         />
         <Icon name="music" size={28} />
-        <span>{busy ? 'Analisando…' : phase === 'done' ? 'Enviar outra música' : 'Escolher música ou vídeo'}</span>
+        <span>{busy ? 'Analisando…' : phase === 'done' ? 'Enviar mais músicas' : 'Escolher uma ou várias músicas'}</span>
       </label>
       <label className="pick pick--cover">
         <input
@@ -368,6 +386,11 @@ export function Upload() {
             <strong>{name}</strong>
             <span>{Math.round(progress * 100)}%</span>
           </div>
+          {queue.total > 1 && (
+            <p className="prose" style={{ margin: 0 }}>
+              Música {Math.min(queue.done + 1, queue.total)} de {queue.total}
+            </p>
+          )}
           <canvas ref={canvasRef} className="analysis__canvas" aria-label="Notas encontradas na música" role="img" />
           <div className="analysis__legend">
             <span><i style={{ background: BAND_COLOR.high }} /> Agudos</span>
@@ -385,19 +408,28 @@ export function Upload() {
           <Icon name="info" size={18} /> {error}
         </p>
       )}
-      {phase === 'done' && result && (
+      {phase === 'done' && error && (
+        <p className="banner" role="alert" style={{ whiteSpace: 'pre-line' }}>
+          <Icon name="info" size={18} /> {error}
+        </p>
+      )}
+      {phase === 'done' && results.length > 0 && (
         <section className="card upload__done">
-          <strong>Pronto para jogar</strong>
-          <span className="prose">
-            {result.bpm.toFixed(1)} BPM · Normal {result.counts.normal} · Difícil {result.counts.hard} · Extremo {result.counts.extreme} notas
-          </span>
+          <strong>{results.length === 1 ? 'Pronto para jogar' : `${results.length} músicas prontas`}</strong>
+          {results.length === 1 && (
+            <span className="prose">
+              {results[0].bpm.toFixed(1)} BPM · Normal {results[0].counts.normal} · Difícil {results[0].counts.hard} · Extremo {results[0].counts.extreme} notas
+            </span>
+          )}
           <div className="actions-row">
             <Button variant="secondary" onClick={() => navigate({ name: 'collection' }, { replace: true })}>
               Coleção
             </Button>
-            <Button icon="play" onClick={() => navigate({ name: 'song', songId: result.id }, { replace: true })}>
-              Jogar
-            </Button>
+            {results.length === 1 && (
+              <Button icon="play" onClick={() => navigate({ name: 'song', songId: results[0].id }, { replace: true })}>
+                Jogar
+              </Button>
+            )}
           </div>
         </section>
       )}
