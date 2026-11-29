@@ -138,6 +138,8 @@ export function isStreakAnnouncement(streak: number, milestones: StreakMilestone
  * de pista na zona de acerto, para ~1,03 s visíveis.
  */
 export const TARGET_FRACTION = 0.21;
+/** Margem extra (ms) para o toque ainda contar como BOM. */
+export const TAP_LENIENCY_MS = 35;
 
 export interface WindowFractions {
   perfectPlus: number;
@@ -193,7 +195,11 @@ export function computeWindows(bpm: number, difficulty: Difficulty): { tap: Wind
     great: clamp(fr.great * targetMs, cl.great),
     good: clamp(fr.good * targetMs, cl.good),
   });
-  return { tap: make(DEFAULT_FRACTIONS, CLAMP_DEFAULT), flick: make(FLICK_FRACTIONS, CLAMP_FLICK) };
+  const tap = make(DEFAULT_FRACTIONS, CLAMP_DEFAULT);
+  // margem leve para toques: quem toca um pouco antes ou depois ainda acerta (conta como BOM), sem mudar
+  // as janelas de PERFEITO e ÓTIMO
+  const flick = make(FLICK_FRACTIONS, CLAMP_FLICK);
+  return { tap: { ...tap, good: tap.good + TAP_LENIENCY_MS }, flick: { ...flick, good: flick.good + TAP_LENIENCY_MS } };
 }
 
 /** Classifica um desvio (ms, negativo = adiantado). Retorna null se estiver fora de todas as janelas. */

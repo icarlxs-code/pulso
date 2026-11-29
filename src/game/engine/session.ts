@@ -78,7 +78,7 @@ const HOLD_TOLERANCE = 0.9;
 /** Tempo fora do caminho antes de quebrar o hold (s). */
 const HOLD_OFF_PATH_GRACE = 0.15;
 /** Distância (em pistas) para um toque reivindicar a nota da pista vizinha. */
-const ADJACENT_CLAIM = 0.85;
+const ADJACENT_CLAIM = 1.0;
 /** Pode soltar a nota longa até 40% da duração antes do fim (ou 0,5 s, o que for maior) sem errar. */
 const HOLD_EARLY_FRACTION = 0.4;
 const HOLD_EARLY_MIN_S = 0.5;
