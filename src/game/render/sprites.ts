@@ -61,6 +61,15 @@ export class SpriteBank {
     }
   }
 
+  /** Cria agora todas as setas e textos de julgamento (antes, eram criados na primeira vez que apareciam). */
+  prewarm(): void {
+    for (const d of ['up', 'down', 'left', 'right', 'upLeft', 'upRight', 'downLeft', 'downRight'] as SwipeDir[]) {
+      this.arrow(d, false);
+      this.arrow(d, true);
+    }
+    for (const j of ['perfectPlus', 'perfect', 'great', 'good', 'miss'] as Judgment[]) this.judgeText(j);
+  }
+
   note(v: NoteVariant): HTMLCanvasElement {
     return this.notes.get(v)!;
   }

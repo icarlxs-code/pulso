@@ -120,7 +120,8 @@ export class Playfield {
   resize(w: number, h: number, dpr: number): void {
     this.W = w;
     this.H = h;
-    this.dpr = Math.min(dpr, 2);
+    // qualidade máxima: densidade real da tela (até 3x)
+    this.dpr = Math.min(dpr, 3);
     this.canvas.width = Math.round(w * this.dpr);
     this.canvas.height = Math.round(h * this.dpr);
     this.fieldW = Math.min(w, h * 0.52);
@@ -135,6 +136,7 @@ export class Playfield {
     const noteW = this.laneW * field.noteWidth;
     const noteH = this.y(-field.noteLength / 2) - this.y(field.noteLength / 2);
     this.sprites = new SpriteBank(noteW, noteH, this.theme, this.dpr);
+    this.sprites.prewarm();
     this.trackLayer = null;
     this.bgLayers = null;
     this.glowGrad = null;
@@ -178,6 +180,20 @@ export class Playfield {
   }
 
   // ------------------------------------------------------------------ eventos de jogo
+
+  /**
+   * Pré-aquece tudo antes de começar: camadas do cenário, gradientes e um quadro completo de jogo
+   * fora da tela, para que nada seja criado pela primeira vez durante a música.
+   */
+  prewarm(session: GameSession): void {
+    if (!this.trackLayer) this.trackLayer = this.buildTrack();
+    if (!this.glowGrad) this.buildGlowGrads();
+    const first = session.chart.notes[0]?.t ?? 2;
+    const hud = { stageLabel: 'INTRO', score: 0, multiplier: 1, progress: 0, tone: 'white' as const, intensity: 1 };
+    for (let k = 0; k < 4; k++) this.draw(first + k * 0.5, k * 0.016, session, 'playing', hud);
+    this.litLevel = 0;
+    this.resetEffects();
+  }
 
   /** Converte eventos da sessão em efeitos visuais. */
   feedback(events: GameEvent[], now: number): void {

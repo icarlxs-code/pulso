@@ -132,6 +132,8 @@ export class GameController {
         ui: this.setup.settings.uiVolume,
       });
       if (this.destroyed) return;
+      // tudo pronto antes de tocar: chart já salvo, áudio decodificado, imagens e cenário desenhados
+      this.renderer.prewarm(new GameSession(chart));
       this.setPhase('ready');
     } catch (e) {
       if ((e as Error).name === 'AbortError' || this.destroyed) return;
@@ -271,7 +273,8 @@ export class GameController {
   private adaptResolution(frameMs: number): void {
     this.frameAvg = this.frameAvg * 0.95 + Math.min(100, frameMs) * 0.05;
     if (this.phase !== 'playing') return;
-    if (this.frameAvg > 19.5) this.slowFrames++;
+    // sem reduzir resolução: a qualidade fica sempre no máximo (pedido do jogador)
+    if (this.frameAvg > 1e9) this.slowFrames++;
     else this.slowFrames = 0;
     if (this.slowFrames > 90 && this.dprScale > 0.6) {
       this.dprScale = Math.max(0.6, this.dprScale - 0.2);
