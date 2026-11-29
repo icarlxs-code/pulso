@@ -55,10 +55,11 @@ export class InputController {
   attach(): void {
     const el = this.el;
     el.addEventListener('pointerdown', this.onDown, { passive: false });
-    el.addEventListener('pointermove', this.onMove, { passive: false });
-    el.addEventListener('pointerup', this.onUp, { passive: false });
-    el.addEventListener('pointercancel', this.onUp, { passive: false });
-    el.addEventListener('lostpointercapture', this.onUp);
+    // movimento e soltura valem para todos os dedos, em qualquer lugar da tela: sem captura por dedo
+    // (a captura de um toque podia fazer o navegador "soltar" o outro, e a nota segurada era perdida)
+    window.addEventListener('pointermove', this.onMove, { passive: false });
+    window.addEventListener('pointerup', this.onUp);
+    window.addEventListener('pointercancel', this.onUp);
     el.addEventListener('contextmenu', prevent);
     el.addEventListener('touchstart', prevent, { passive: false });
     el.addEventListener('touchmove', prevent, { passive: false });
@@ -70,10 +71,9 @@ export class InputController {
   detach(): void {
     const el = this.el;
     el.removeEventListener('pointerdown', this.onDown);
-    el.removeEventListener('pointermove', this.onMove);
-    el.removeEventListener('pointerup', this.onUp);
-    el.removeEventListener('pointercancel', this.onUp);
-    el.removeEventListener('lostpointercapture', this.onUp);
+    window.removeEventListener('pointermove', this.onMove);
+    window.removeEventListener('pointerup', this.onUp);
+    window.removeEventListener('pointercancel', this.onUp);
     el.removeEventListener('contextmenu', prevent);
     el.removeEventListener('touchstart', prevent);
     el.removeEventListener('touchmove', prevent);
@@ -102,11 +102,6 @@ export class InputController {
     ev.preventDefault();
     if (this.opts.onAnyDown?.()) return;
     if (!this.enabled || !this.target) return;
-    try {
-      this.el.setPointerCapture(ev.pointerId);
-    } catch {
-      /* alguns navegadores recusam captura em toques sintéticos */
-    }
     const [x, y] = this.local(ev);
     const t = this.opts.toSongTime(ev.timeStamp);
     this.recognizer.setMinDistance(this.opts.flickDistance());
