@@ -27,11 +27,12 @@
   content: '';
   position: absolute;
   inset: -4%;
-  background: var(--album-cover, none) center / cover no-repeat;
-  /* a arte da capa aparece de verdade; só um leve desfoque e escurecida para o texto continuar legível */
-  filter: blur(6px) saturate(1.3) brightness(0.62);
+  /* a capa do álbum é o fundo, nítida; só uma sombra em cima e embaixo para o texto e os botões lerem bem */
+  background:
+    linear-gradient(180deg, rgba(5, 6, 9, 0.55) 0%, rgba(5, 6, 9, 0.12) 30%, rgba(5, 6, 9, 0.18) 60%, rgba(5, 6, 9, 0.78) 100%),
+    var(--album-cover, none) center / cover no-repeat;
+  filter: saturate(1.15);
   opacity: 1;
-  transform: scale(1.06);
 }
 
 .hub__bg::after {
