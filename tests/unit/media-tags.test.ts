@@ -12,6 +12,13 @@ describe('metadados do arquivo e cor do álbum', () => {
     expect(t.cover?.type).toMatch(/image\/(jpeg|jpg)/);
     expect(t.cover!.size).toBeGreaterThan(500);
   });
+  it('lê título, artista e capa de um FLAC', () => {
+    const b = readFileSync('tests/fixtures/media/com-capa.flac');
+    const t = readTags(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+    expect(t.title).toBe('Teste FLAC');
+    expect(t.artist).toBe('Banda Verde');
+    expect(t.cover!.size).toBeGreaterThan(500);
+  });
   it('capa verde → cenário verde; preto e branco → neutro', () => {
     const px = new Uint8ClampedArray(64 * 64 * 4);
     for (let i = 0; i < px.length; i += 4) { px[i] = 31; px[i + 1] = 170; px[i + 2] = 60; px[i + 3] = 255; }

@@ -1,5 +1,5 @@
 // Leitura de metadados embutidos no arquivo (sem bibliotecas): título, artista e capa do álbum.
-// MP3: ID3v2.2/2.3/2.4 (TIT2/TT2, TPE1/TP1, APIC/PIC). M4A/MP4: átomos ©nam, ©ART e covr.
+// FLAC: VORBIS_COMMENT e PICTURE. MP3: ID3v2.2/2.3/2.4 (TIT2/TT2, TPE1/TP1, APIC/PIC). M4A/MP4: átomos ©nam, ©ART e covr.
 
 export interface MediaTags {
   title?: string;
@@ -13,6 +13,7 @@ export function readTags(buf: ArrayBuffer): MediaTags {
   try {
     if (u[0] === 0x49 && u[1] === 0x44 && u[2] === 0x33) return readId3(u);
     if (String.fromCharCode(u[4], u[5], u[6], u[7]) === 'ftyp') return readMp4(u);
+    if (u[0] === 0x66 && u[1] === 0x4c && u[2] === 0x61 && u[3] === 0x43) return readFlac(u);
   } catch {
     /* metadados quebrados: segue sem eles */
   }
@@ -116,5 +117,44 @@ function readMp4(u: Uint8Array): MediaTags {
     }
   };
   walk(0, u.length, 0);
+  return tags;
+}
+
+function readFlac(u: Uint8Array): MediaTags {
+  const dv = new DataView(u.buffer, u.byteOffset, u.byteLength);
+  const tags: MediaTags = {};
+  let o = 4;
+  for (let guard = 0; guard < 64 && o + 4 <= u.length; guard++) {
+    const last = (u[o] & 0x80) !== 0, type = u[o] & 0x7f;
+    const len = (u[o + 1] << 16) | (u[o + 2] << 8) | u[o + 3];
+    const b = o + 4;
+    if (type === 4) {
+      // comentários Vorbis (little-endian)
+      let p = b + 4 + dv.getUint32(b, true);
+      const n = dv.getUint32(p, true);
+      p += 4;
+      for (let i = 0; i < n && p < b + len; i++) {
+        const l = dv.getUint32(p, true);
+        const kv = new TextDecoder('utf-8').decode(u.subarray(p + 4, p + 4 + l));
+        p += 4 + l;
+        const eq = kv.indexOf('=');
+        const k = kv.slice(0, eq).toUpperCase(), v = kv.slice(eq + 1).trim();
+        if (k === 'TITLE') tags.title = v;
+        else if (k === 'ARTIST') tags.artist = v;
+        else if (k === 'ALBUM') tags.album = v;
+      }
+    } else if (type === 6 && !tags.cover) {
+      // PICTURE (big-endian): tipo, mime, descrição, w, h, profundidade, cores, tamanho, dados
+      let p = b + 4;
+      const ml = dv.getUint32(p);
+      const mime = new TextDecoder('latin1').decode(u.subarray(p + 4, p + 4 + ml));
+      p += 4 + ml;
+      p += 4 + dv.getUint32(p) + 16;
+      const dl = dv.getUint32(p);
+      tags.cover = new Blob([u.slice(p + 4, p + 4 + dl)], { type: mime || 'image/jpeg' });
+    }
+    o = b + len;
+    if (last) break;
+  }
   return tags;
 }
