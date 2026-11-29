@@ -10,6 +10,9 @@
 .hub__bg {
   position: fixed;
   inset: 0;
+  /* altura da tela inteira, incluindo a área da barra inferior do iPhone */
+  bottom: auto;
+  height: max(100%, 100lvh);
   z-index: -1;
   overflow: hidden;
   background:
@@ -23,11 +26,12 @@
 .hub__bg::before {
   content: '';
   position: absolute;
-  inset: -8%;
+  inset: -4%;
   background: var(--album-cover, none) center / cover no-repeat;
-  filter: blur(22px) saturate(1.35);
-  opacity: 0.85;
-  transform: scale(1.1);
+  /* a arte da capa aparece de verdade; só um leve desfoque e escurecida para o texto continuar legível */
+  filter: blur(6px) saturate(1.3) brightness(0.62);
+  opacity: 1;
+  transform: scale(1.06);
 }
 
 .hub__bg::after {

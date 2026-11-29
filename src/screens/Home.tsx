@@ -182,6 +182,17 @@ export function Home() {
   const analyser = usePreview(song, canPreview);
   const touchX = useRef<number | null>(null);
 
+  // o fundo do próprio navegador (inclusive a faixa da barra inferior do iPhone) segue a cor do álbum
+  useEffect(() => {
+    if (!song) return;
+    const root = document.documentElement;
+    const before = root.style.background;
+    root.style.background = song.theme.bg2;
+    return () => {
+      root.style.background = before;
+    };
+  }, [song?.theme.bg2]);
+
   useEffect(() => {
     if (interacted) return;
     const on = () => {
