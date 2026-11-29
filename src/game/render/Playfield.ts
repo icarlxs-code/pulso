@@ -2,6 +2,7 @@
 // Câmera: projeção de perspectiva de um plano, com a mesma razão distância/janela medida no video_01.
 import { color, field, font, toneColor } from '../../design/tokens';
 import { holdXAt } from '../engine/chart';
+import { ScrollMap } from '../engine/scroll';
 import type { GameEvent, GameSession } from '../engine/session';
 import type { HoldNote, Judgment, Lane, SwipeDir } from '../engine/types';
 import { hexA, mixHex, SpriteBank, type ThemeColors } from './sprites';
@@ -20,6 +21,8 @@ export interface HudState {
   progress: number;
   tone: 'white' | 'green' | 'yellow' | 'purple';
   intensity: number;
+  /** Sequência atual (o fogo cresce com ela). */
+  streak?: number;
 }
 
 interface Flash {
@@ -94,6 +97,12 @@ export class Playfield {
   private shadeGrad: CanvasGradient | null = null;
   /** Teto de densidade de pixels (o controle de desempenho pode baixar). */
   maxDpr = 2;
+  /** Fogo da sequência (0..1): começa aos 20 acertos seguidos, forte aos 50, máximo aos 200. */
+  private fire = 0;
+  private fireKickT0 = -1e9;
+  private flameSprite: HTMLCanvasElement | null = null;
+  /** As chamas estão sendo desenhadas em WebGL (pós-processamento ligado)? Senão vão no Canvas 2D. */
+  glFire = false;
   private lastPump = 0;
   private stageFlashT0 = -1e9;
   /** Explosão de marco de sequência (×2…×5). */
@@ -104,6 +113,7 @@ export class Playfield {
   private haloSprite: HTMLCanvasElement | null = null;
   private ringGrad: CanvasGradient | null = null;
   private pressed = [false, false, false];
+  private fingers = new Map<number, number>();
   private pressT = [-9, -9, -9];
   private releaseT = [-9, -9, -9];
   private holdL: number[] = [];
@@ -184,10 +194,14 @@ export class Playfield {
     return this.A / (yy - this.yH) - this.Z0;
   }
 
-  /** Posição contínua da pista (0..2) sob um ponto da tela (px CSS), com perspectiva. */
+  /**
+   * Posição contínua da pista (0..2) sob um ponto da tela (px CSS). Perto da zona de acerto segue a
+   * perspectiva da pista; acima dela a largura usada para o toque para de estreitar (u ≤ 0,3), para que um
+   * toque mais alto na tela não caia na pista do lado só porque a pista ficou fina lá em cima.
+   */
   laneXAt(sx: number, sy: number): number {
     const yy = Math.max(sy, this.yTop + 4);
-    const u = this.uAtY(yy);
+    const u = Math.min(0.3, this.uAtY(yy));
     return 1 + (sx - this.cx) / (this.laneW * this.scale(u));
   }
 
@@ -245,6 +259,7 @@ export class Playfield {
           break;
         }
         case 'streak':
+          if (!e.broken && e.announce && e.streak >= 50) this.fireKickT0 = now;
           if (e.multiplierChanged && e.multiplier > 1 && !e.broken) {
             this.burst = { t0: now, mult: e.multiplier, color: toneColor(e.milestone?.tone ?? 'purple') };
           }
@@ -312,6 +327,8 @@ export class Playfield {
     this.failT0 = -1;
     this.burst = null;
     this.heat = 0;
+    this.fire = 0;
+    this.fireKickT0 = -1e9;
     this.embers.length = 0;
     this.holdingLanes.clear();
     this.laneGlowT = [-1e9, -1e9, -1e9];
@@ -345,16 +362,24 @@ export class Playfield {
     const goal = failing ? 0 : target;
     this.heat += (goal - this.heat) * Math.min(1, dt * (goal > this.heat ? 2.2 : failing ? 3 : 0.9));
     this.litLevel = Math.min(1, this.heat * 1.15);
+    const fireGoal = (mode === 'playing' || mode === 'complete') && !failing ? fireCurve(hud.streak ?? 0) : mode === 'paused' ? this.fire : 0;
+    this.fire += (fireGoal - this.fire) * Math.min(1, dt * (fireGoal > this.fire ? 1.6 : 3.5));
+    if (this.fire < 0.003) this.fire = 0;
     this.drawBackground(t, session, mode);
     if (!this.trackLayer) this.trackLayer = this.buildTrack();
     const fade = this.completeT0 > 0 ? Math.max(0, 1 - (now - this.completeT0) / 0.8) : 1;
     ctx.globalAlpha = fade;
     ctx.drawImage(this.trackLayer, 0, 0, this.W, this.H);
-    this.drawFire(now);
+    if (!this.glFire) {
+      this.drawFire(now);
+      this.drawFlames2D(now);
+    }
     if (session && mode === 'playing') this.drawHeatFx(t, now, session);
+    this.drawZoneFire(now);
     this.drawLaneGlows(now);
     this.drawRails(t);
     if (session) {
+      this.scrollFor(session, t);
       this.drawHolds(t, session);
       this.drawNotes(t, session, mode);
     }
@@ -539,16 +564,36 @@ export class Playfield {
   }
 
   /** Dedo encostou numa pista: acende na hora, mesmo sem nota (resposta tátil visual). */
-  press(laneX: number, now: number): void {
+  press(id: number, laneX: number, now: number): void {
     const l = Math.min(2, Math.max(0, Math.round(laneX)));
-    this.pressed[l] = true;
+    this.fingers.set(id, l);
     this.pressT[l] = now;
+    this.syncPressed(now);
   }
 
-  release(laneX: number, now: number): void {
+  /** Dedo deslizou para outra pista: o realce acompanha o dedo. */
+  movePress(id: number, laneX: number): void {
+    const prev = this.fingers.get(id);
+    if (prev === undefined) return;
     const l = Math.min(2, Math.max(0, Math.round(laneX)));
-    this.pressed[l] = false;
-    this.releaseT[l] = now;
+    if (l === prev) return;
+    this.fingers.set(id, l);
+    this.syncPressed(this.lastNow);
+  }
+
+  release(id: number, now: number): void {
+    if (!this.fingers.delete(id)) return;
+    this.syncPressed(now);
+  }
+
+  /** Cada pista fica acesa enquanto houver pelo menos um dedo nela (vários dedos, cada um na sua). */
+  private syncPressed(now: number): void {
+    for (let l = 0; l < 3; l++) {
+      let on = false;
+      for (const v of this.fingers.values()) if (v === l) on = true;
+      if (this.pressed[l] && !on) this.releaseT[l] = now;
+      this.pressed[l] = on;
+    }
   }
 
   private buildGlowGrads(): void {
@@ -625,8 +670,27 @@ export class Playfield {
     }
   }
 
-  private noteU(noteT: number, t: number, approach: number): number {
-    return (noteT - t) / approach;
+  /** Velocidade por fase: posição acumulada das teclas (ver engine/scroll.ts). */
+  private scroll: { chart: GameSession['chart']; map: ScrollMap } | null = null;
+  private scrollT = 0;
+  private scrollPos = 0;
+
+  private scrollFor(s: GameSession, t: number): ScrollMap {
+    if (!this.scroll || this.scroll.chart !== s.chart) {
+      this.scroll = { chart: s.chart, map: new ScrollMap(s.chart.notes.filter((n) => n.kind === 'stage').map((n) => n.t)) };
+    }
+    this.scrollT = t;
+    this.scrollPos = this.scroll.map.pos(t);
+    return this.scroll.map;
+  }
+
+  private noteU(noteT: number, _t: number, approach: number): number {
+    return this.scroll ? (this.scroll.map.pos(noteT) - this.scrollPos) / approach : (noteT - this.scrollT) / approach;
+  }
+
+  /** Instante musical da tecla que está na profundidade u agora. */
+  private timeAtU(u: number, t: number, approach: number): number {
+    return this.scroll ? this.scroll.map.timeAt(this.scrollPos + u * approach) : t + u * approach;
   }
 
   private drawHolds(t: number, s: GameSession): void {
@@ -656,7 +720,7 @@ export class Playfield {
       right.length = 0;
       for (let k = 0; k <= steps; k++) {
         const u = from + ((to - from) * k) / steps;
-        const tt = t + u * approach;
+        const tt = this.timeAtU(u, t, approach);
         const lx = holdXAt(n, tt);
         const hw = 0.5 * field.noteWidth * 0.92;
         left.push(this.x(u, lx - hw), this.y(u));
@@ -673,7 +737,7 @@ export class Playfield {
       ctx.beginPath();
       for (let k = 0; k <= steps; k++) {
         const u = from + ((to - from) * k) / steps;
-        const lx = holdXAt(n, t + u * approach);
+        const lx = holdXAt(n, this.timeAtU(u, t, approach));
         const px = this.x(u, lx);
         const py = this.y(u);
         if (k === 0) ctx.moveTo(px, py);
@@ -955,24 +1019,132 @@ export class Playfield {
   }
 
   /** Estado para o pós-processamento (bloom, clarão, pulso). */
-  fxState(now: number): { heat: number; flash: number; pump: number; tint: string } {
+  fxState(now: number): {
+    heat: number; flash: number; pump: number; tint: string;
+    fire: number; fireKick: number; time: number; still: boolean; track: [number, number, number, number];
+  } {
     const b = this.burst ? Math.max(0, 1 - (now - this.burst.t0) / 0.45) : 0;
     const st = Math.max(0, 1 - (now - this.stageFlashT0) / 0.5) * 0.7;
     const fail = this.failT0 > 0 ? Math.max(0, 1 - (now - this.failT0) / 0.4) * 0.8 : 0;
+    const uTop = 1.02;
     return {
       heat: this.failT0 > 0 ? this.heat * 0.3 : this.heat,
       flash: Math.max(b, st, fail),
       pump: this.heat > 0.08 ? this.lastPump : 0,
       tint: fail > 0 ? '#ff2d55' : this.theme.glow,
+      fire: this.fire * (1 + 0.12 * this.lastPump),
+      fireKick: this.fireKick(now),
+      time: now,
+      still: this.settings.reduceMotion,
+      track: [
+        1 - this.yPad / this.H,
+        (1.62 * this.laneW) / this.W,
+        1 - this.y(uTop) / this.H,
+        (1.62 * this.laneW * this.scale(uTop)) / this.W,
+      ],
     };
+  }
+
+  private fireKick(now: number): number {
+    return Math.max(0, 1 - (now - this.fireKickT0) / 0.9);
+  }
+
+  /** Chamas no Canvas 2D (sem WebGL): línguas de fogo subindo pelas bordas da pista e pela base. */
+  private drawFlames2D(now: number): void {
+    const f = this.fire;
+    if (f < 0.02) return;
+    const ctx = this.ctx;
+    if (!this.flameSprite) {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 256;
+      const g = c.getContext('2d')!;
+      g.globalCompositeOperation = 'lighter';
+      const layers: [number, string, number][] = [
+        [1, 'rgba(200,30,5,0.55)', 1],
+        [0.78, 'rgba(255,110,20,0.6)', 0.8],
+        [0.5, 'rgba(255,210,90,0.7)', 0.55],
+        [0.28, 'rgba(255,250,220,0.8)', 0.32],
+      ];
+      for (const [hk, col, wk] of layers) {
+        const h = 256 * hk, w = 30 * wk;
+        const gr = g.createLinearGradient(0, 256, 0, 256 - h);
+        gr.addColorStop(0, col);
+        gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = gr;
+        g.beginPath();
+        g.moveTo(32 - w, 256);
+        g.bezierCurveTo(32 - w, 256 - h * 0.45, 32 - w * 0.2, 256 - h * 0.7, 32, 256 - h);
+        g.bezierCurveTo(32 + w * 0.2, 256 - h * 0.7, 32 + w, 256 - h * 0.45, 32 + w, 256);
+        g.closePath();
+        g.fill();
+      }
+      this.flameSprite = c;
+    }
+    const spr = this.flameSprite;
+    const still = this.settings.reduceMotion;
+    const lift = f * (1 + this.fireKick(now) * 0.6);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    // bordas: fora da pista, acompanhando a perspectiva
+    const n = 9;
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < n; k++) {
+        const u = this.uBottom + ((0.55 - this.uBottom) * k) / n;
+        const lx = side < 0 ? -0.75 - 0.15 * Math.sin(k * 2.3) : 2.75 + 0.15 * Math.sin(k * 1.7);
+        const x = this.x(u, lx);
+        const yb = this.y(u);
+        const ph = k * 1.93 + (side > 0 ? 0.7 : 0);
+        const flick = still ? 0.8 : 0.62 + 0.25 * Math.sin(now * 9.1 + ph) + 0.13 * Math.sin(now * 17.3 + ph * 2.1);
+        const h = this.H * (0.1 + 0.32 * lift) * flick * (1 - k / (n * 1.6));
+        const w = this.laneW * (0.55 + 0.25 * lift) * this.scale(u);
+        const sway = still ? 0 : Math.sin(now * 3.7 + ph) * w * 0.12;
+        ctx.globalAlpha = Math.min(1, 0.35 + 0.75 * f);
+        ctx.drawImage(spr, x - w / 2 + sway, yb - h, w, h);
+      }
+    }
+    // base: abaixo da zona de acerto, por toda a largura
+    const yBase = this.H + 4;
+    const maxH = Math.max(0, this.H - this.yPad - this.laneW * 0.55);
+    const m = 11;
+    for (let k = 0; k < m; k++) {
+      const x = (this.W * (k + 0.5)) / m;
+      const ph = k * 2.71;
+      const flick = still ? 0.8 : 0.6 + 0.28 * Math.sin(now * 10.3 + ph) + 0.12 * Math.sin(now * 19.1 + ph * 1.7);
+      const h = Math.min(maxH, this.H * (0.04 + 0.08 * lift)) * flick;
+      const w = (this.W / m) * 1.5;
+      ctx.globalAlpha = Math.min(0.6, 0.12 + 0.3 * f);
+      ctx.drawImage(spr, x - w / 2, yBase - h, w, h);
+    }
+    ctx.restore();
+  }
+
+  /** Zona de acerto em brasa: contorno quente que tremula quando a sequência pega fogo. */
+  private drawZoneFire(now: number): void {
+    const f = this.fire;
+    if (f < 0.25 || this.failT0 > 0) return;
+    const ctx = this.ctx;
+    const L = field.noteLength / 2;
+    const flick = this.settings.reduceMotion ? 0.85 : 0.75 + 0.25 * Math.sin(now * 13.7) * Math.sin(now * 5.3);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const hot = f > 0.85 ? mixHex('#ffd27a', this.theme.glow, 0.35) : '#ff8a2a';
+    for (const [lw, a] of [[this.laneW * 0.12, 0.18], [this.laneW * 0.05, 0.35], [2, 0.8]] as const) {
+      ctx.globalAlpha = a * (f - 0.2) * flick;
+      ctx.lineWidth = lw;
+      ctx.strokeStyle = hot;
+      this.quad(ctx, -L, L, -0.5, 2.5);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   /** Brasas subindo pela tela; quantidade proporcional à febre. */
   private drawEmbers(dt: number): void {
     const ctx = this.ctx;
-    if (!this.settings.reduceMotion && this.heat > 0.15 && this.failT0 < 0) {
-      this.emberAcc += dt * 45 * Math.pow(this.heat, 1.6);
-      while (this.emberAcc >= 1 && this.embers.length < 90) {
+    if (!this.settings.reduceMotion && (this.heat > 0.15 || this.fire > 0.05) && this.failT0 < 0) {
+      this.emberAcc += dt * (45 * Math.pow(this.heat, 1.6) + 110 * this.fire);
+      while (this.emberAcc >= 1 && this.embers.length < 140) {
         this.emberAcc -= 1;
         // a maioria sobe pelas bordas, fora da pista
         const side = Math.random() < 0.8;
@@ -1322,3 +1494,12 @@ export function formatScore(n: number): string {
 }
 
 export type { Lane, HoldNote };
+
+/** Fogo pela sequência: nada até 20, cresce até 0,5 aos 50, 0,8 aos 100 e 1 aos 200 acertos seguidos. */
+export function fireCurve(streak: number): number {
+  if (streak < 20) return 0;
+  if (streak < 50) return ((streak - 20) / 30) * 0.5;
+  if (streak < 100) return 0.5 + ((streak - 50) / 50) * 0.3;
+  if (streak < 200) return 0.8 + ((streak - 100) / 100) * 0.2;
+  return 1;
+}

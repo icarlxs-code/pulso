@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { back, navigate, onBack } from '../app/nav';
-import { audio, getState, recordAbandon, recordResult, syncCalibrationForRoute, useApp } from '../app/store';
+import { audio, getState, recordAbandon, recordResult, syncCalibrationForRoute, upgradeSongCharts, useApp } from '../app/store';
 import { GameController, type FinishInfo, type GamePhase } from '../game/GameController';
 import { DIFFICULTY_RULES } from '../game/engine/rules';
 import type { Difficulty, NoteKind } from '../game/engine/types';
@@ -13,7 +13,8 @@ const TIPS = [
   'Cada PERFEITO em sequência esquenta a tela e sobe o multiplicador até ×5.',
   'Um erro encerra a partida, mas as estrelas contam pelo que você já fez.',
   'Calibre o som e a imagem em Ajustes com o fone que você usa para jogar.',
-  'Envie músicas ou vídeos do celular: as notas são criadas sozinhas, seguindo bumbo e caixa.',
+  'Envie músicas ou vídeos do celular: as notas são criadas sozinhas, no ritmo da bateria, da voz e da melodia.',
+  'A cada fase as teclas ficam um pouco mais rápidas e mais cheias, sempre no ritmo da música.',
 ];
 const tipIndex = Math.floor(Math.random() * 1000);
 import { Icon, Wordmark } from '../ui/icons';
@@ -50,6 +51,7 @@ export function Game({
   const [count, setCount] = useState(0);
   const [hint, setHint] = useState<string | null>(null);
   const [confirmQuit, setConfirmQuit] = useState(false);
+  const [loadStatus, setLoadStatus] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const song = useApp((s) => s.catalog.find((x) => x.id === songId));
   const record = useApp((s) => s.progress.records[songId]?.[difficulty]);
@@ -86,6 +88,7 @@ export function Game({
         difficulty,
         tutorial,
         autoplay,
+        upgradeCharts: upgradeSongCharts,
         settings: {
           musicVolume: s.musicVolume,
           sfxVolume: s.sfxVolume,
@@ -101,6 +104,7 @@ export function Game({
       },
       {
         onPhase: setPhase,
+        onLoadStatus: setLoadStatus,
         onCountdown: setCount,
         onError: (msg, retry) => setError({ msg, retry }),
         onFinish: (info) => void finish(info),
@@ -203,8 +207,8 @@ export function Game({
               <i />
             </div>
             <p className="load-splash__tip">
-              <strong>Você sabia?</strong>
-              {TIPS[tipIndex % TIPS.length]}
+              <strong>{loadStatus ?? 'Você sabia?'}</strong>
+              {loadStatus ? 'Só na primeira vez: as notas desta música estão sendo refeitas no ritmo exato do som.' : TIPS[tipIndex % TIPS.length]}
             </p>
             <Button variant="ghost" onClick={() => back()} style={{ color: '#111318' }}>
               Cancelar

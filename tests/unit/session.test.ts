@@ -159,7 +159,10 @@ describe('hold', () => {
     const parado = session(notes);
     parado.pointerDown(1, at(0), 0);
     for (let b = 0; b <= 4; b += 0.1) parado.update(at(b)); // dedo fica na pista 0
-    expect(parado.states[0].status).toBe('broken');
+    // não acompanhou: a nota termina ali, como se tivesse soltado cedo (sem a pontuação completa, sem erro)
+    expect(parado.states[0].status).toBe('done');
+    expect(parado.states[0].tailJudgment).toBe('good');
+    expect(parado.score).toBeLessThan(ok.score);
   });
 
   it('hold com seta: termina com swipe na direção certa', () => {
@@ -195,14 +198,15 @@ describe('pausa e retomada', () => {
     expect(s.states[0].status).toBe('done');
   });
 
-  it('hold suspenso quebra se o jogador não voltar', () => {
+  it('hold suspenso termina ali se o jogador não voltar (vale como soltar cedo)', () => {
     const s = session([{ b: 0, l: 1, k: 'hold', e: 8 }]);
     s.pointerDown(1, at(0), 1);
     s.update(at(2));
     s.suspend();
     s.resume(at(2));
     s.update(at(3));
-    expect(s.states[0].status).toBe('broken');
+    expect(s.states[0].status).toBe('done');
+    expect(s.states[0].tailJudgment).toBe('good');
   });
 });
 
@@ -299,10 +303,14 @@ describe('falha (como no original: um erro encerra a partida)', () => {
     s.pointerDown(2, 3.0, 2);
     expect(s.stats().counts.perfectPlus).toBe(1);
   });
-  it('tocar a pista errada no momento da nota é erro', () => {
+  it('tocar a pista errada não encerra a partida: a nota só erra se passar sem toque', () => {
     const s = new GameSession(makeChart(notes), { failOnMiss: true });
     s.pointerDown(1, 1.0, 2); // nota está na pista 0
-    expect(s.failed).toBe(true);
+    expect(s.failed).toBe(false);
+    s.pointerDown(2, 1.02, 0); // o polegar certo chega logo depois
+    expect(s.counts.miss).toBe(0);
+    s.update(1.6);
+    expect(s.failed).toBe(false);
   });
   it('toque solto sem nota por perto não falha', () => {
     const s = new GameSession(makeChart(notes), { failOnMiss: true });

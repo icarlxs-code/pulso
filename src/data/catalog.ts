@@ -61,6 +61,11 @@ export function audioUrl(song: SongMeta): string {
   return song.local ? song.local.audioUrl : songFile(song, song.audio.file);
 }
 
+/** Esquece os charts já lidos de uma música (foram refeitos). */
+export function forgetCharts(songId: string): void {
+  for (const k of [...charts.keys()]) if (k.startsWith(`${songId}/`)) charts.delete(k);
+}
+
 export function loadChart(song: SongMeta, difficulty: Difficulty): Promise<Chart> {
   const key = `${song.id}/${difficulty}`;
   let p = charts.get(key);

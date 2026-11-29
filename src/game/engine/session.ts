@@ -14,7 +14,7 @@ import {
 } from './rules';
 import type { DifficultyRules, MissPenalty, StreakMilestone, Windows } from './rules';
 import { StreakTracker, computeScoreScale, displayScore, totalUnits } from './scoring';
-import type { AttemptStats, Chart, HoldNote, Judgment, Lane, Note } from './types';
+import type { AttemptStats, Chart, HoldNote, Judgment, Lane, Note, SwipeDir } from './types';
 import { JUDGMENTS } from './types';
 
 export type NoteStatus = 'pending' | 'hit' | 'missed' | 'holding' | 'done' | 'broken';
@@ -71,14 +71,22 @@ interface PointerState {
   downAt: number;
   hold: number;
   armed: number;
+  /** O toque deste dedo já acertou uma nota (o arrasto que vem depois não pune direção errada). */
+  used: boolean;
 }
 
 /** Distância máxima (em pistas) entre o dedo e o caminho do hold. */
-const HOLD_TOLERANCE = 0.9;
-/** Tempo fora do caminho antes de quebrar o hold (s). */
-const HOLD_OFF_PATH_GRACE = 0.15;
-/** Distância (em pistas) para um toque reivindicar a nota da pista vizinha. */
-const ADJACENT_CLAIM = 1.0;
+const HOLD_TOLERANCE = 1.0;
+/** Tempo fora do caminho antes de soltar o hold (s). */
+const HOLD_OFF_PATH_GRACE = 0.25;
+/**
+ * Distância máxima (em pistas) entre o dedo e uma nota para o toque valer nela. A pista do dedo vem
+ * sempre primeiro; a vizinha só vale quando a pista do dedo não tem nota agora (dois polegares tocando
+ * notas lado a lado, dedo um pouco fora do centro da pista).
+ */
+const CLAIM_MAX = 1.5;
+/** Dentro desta distância a nota é "da pista do dedo". */
+const OWN_LANE = 0.55;
 /** Pode soltar a nota longa até 40% da duração antes do fim (ou 0,5 s, o que for maior) sem errar. */
 const HOLD_EARLY_FRACTION = 0.4;
 const HOLD_EARLY_MIN_S = 0.5;
@@ -262,33 +270,51 @@ export class GameSession {
   }
 
   /**
-   * Nota pendente mais cedo, numa pista, cuja janela contém t.
-   * `kinds`: 'press' aceita toque/hold/fase/swipe (swipe só arma); 'flick' só swipes.
+   * Nota que um toque (ou arrasto) na posição `laneX` deve acertar no instante t.
+   * Regras, nesta ordem:
+   *  1. notas da pista do dedo vêm antes das notas das pistas vizinhas;
+   *  2. na mesma pista vale a nota mais cedo; só passa para a seguinte se a mais cedo já estiver fora da
+   *     janela de ÓTIMO e a seguinte estiver mais perto no tempo (não "rouba" a nota de quem tocou atrasado);
+   *  3. entre pistas vizinhas, a mais perto do dedo.
+   * `mode`: 'press' aceita toque/hold/fase/swipe (swipe só arma); 'flick' só swipes.
    */
-  private findInLane(lane: Lane, t: number, mode: 'press' | 'flick'): number {
+  private findCandidate(laneX: number, t: number, mode: 'press' | 'flick'): number {
     const notes = this.chart.notes;
+    let own = -1;
+    let ownDt = Infinity;
+    let near = -1;
+    let nearCost = Infinity;
     for (let i = this.scanFrom; i < notes.length; i++) {
       const n = notes[i];
       if (n.t - t > this.maxGoodS) break;
-      if (n.lane !== lane || this.states[i].status !== 'pending') continue;
+      if (this.states[i].status !== 'pending') continue;
       if (mode === 'flick' && n.kind !== 'swipe') continue;
-      if (Math.abs(t - n.t) <= this.goodWindowS(n)) return i;
-    }
-    return -1;
-  }
-
-  private findCandidate(laneX: number, t: number, mode: 'press' | 'flick'): number {
-    const lane = this.laneOf(laneX);
-    const found = this.findInLane(lane, t, mode);
-    if (found >= 0) return found;
-    for (const adj of [lane - 1, lane + 1]) {
-      if (adj < 0 || adj > 2) continue;
-      if (Math.abs(laneX - adj) <= ADJACENT_CLAIM) {
-        const i = this.findInLane(adj as Lane, t, mode);
-        if (i >= 0) return i;
+      const w = this.goodWindowS(n);
+      const dt = Math.abs(t - n.t);
+      if (dt > w) continue;
+      const dl = Math.abs(laneX - n.lane);
+      if (dl > CLAIM_MAX) continue;
+      if (dl <= OWN_LANE) {
+        if (own < 0) {
+          own = i;
+          ownDt = dt;
+        } else if (dt < ownDt && ownDt * 1000 > this.greatMs(notes[own])) {
+          own = i;
+          ownDt = dt;
+        }
+        continue;
+      }
+      const cost = dl + dt / w;
+      if (cost < nearCost) {
+        nearCost = cost;
+        near = i;
       }
     }
-    return -1;
+    return own >= 0 ? own : near;
+  }
+
+  private greatMs(n: Note): number {
+    return n.kind === 'swipe' ? this.windows.flick.great : this.windows.tap.great;
   }
 
   // ------------------------------------------------------------------ entrada
@@ -301,7 +327,7 @@ export class GameSession {
 
   pointerDown(id: number, t: number, laneX: number): void {
     if (this.failed) return;
-    const p: PointerState = { laneX, downX: laneX, downAt: t, hold: -1, armed: -1 };
+    const p: PointerState = { laneX, downX: laneX, downAt: t, hold: -1, armed: -1, used: false };
     this.pointers.set(id, p);
     // Retomada após pausa: dedo de volta sobre um hold suspenso.
     for (const hi of this.activeHolds) {
@@ -316,22 +342,8 @@ export class GameSession {
     }
     const i = this.findCandidate(laneX, t, 'press');
     if (i < 0) {
-      // tecla errada: tocou outra pista enquanto uma nota estava no ponto de acerto
-      if (this.failOnMiss) {
-        const w = this.windows.tap.great / 1000;
-        const notes = this.chart.notes;
-        for (let k = this.scanFrom; k < notes.length && notes[k].t <= t + w; k++) {
-          const n = notes[k];
-          // arrastar não é julgado por toque: só pelo movimento (um toque de outro dedo não o erra)
-          if (this.states[k].status !== 'pending' || Math.abs(n.t - t) > w || n.kind === 'stage' || n.kind === 'swipe') continue;
-          const st = this.states[k];
-          st.status = 'missed';
-          st.judgment = 'miss';
-          st.hitAt = t;
-          this.judge(n, 'note', 'miss', (t - n.t) * 1000, t);
-          return;
-        }
-      }
+      // toque sem nota por perto: só acende a pista. Não é erro (um polegar encostando sem querer, ou o
+      // outro dedo chegando um pouco antes, não pode encerrar a partida); a nota só erra se passar.
       this.events.push({ type: 'emptyTap', lane: this.laneOf(laneX), t });
       return;
     }
@@ -345,6 +357,7 @@ export class GameSession {
     const st = this.states[i];
     st.judgment = j;
     st.hitAt = t;
+    p.used = true;
     if (note.kind === 'hold') {
       st.status = 'holding';
       st.pointerId = id;
@@ -380,6 +393,11 @@ export class GameSession {
   /**
    * Swipe reconhecido. `id` = ponteiro que fez o gesto (null para teclado). `laneX` opcional quando não
    * há ponteiro: sem pista, vale a nota de swipe pendente mais próxima no tempo.
+   *
+   * Direção errada só é erro quando o dedo encostou na própria nota de arrastar (ou começou na pista dela,
+   * sem ter tocado outra nota antes). Um arrasto que sobra de outro gesto (o polegar rolando ao soltar uma
+   * tecla, o fim de uma nota longa, o outro dedo) nunca erra uma nota: ou acerta na direção certa, ou é
+   * ignorado.
    */
   flick(id: number | null, t: number, angle: number, laneX?: number): void {
     if (this.failed) return;
@@ -394,27 +412,46 @@ export class GameSession {
         if (Math.abs(deltaMs) <= this.windows.flick.good) {
           const j: Judgment = matchesDir(angle, note.endDir)
             ? (classify(deltaMs, this.windows.flick) ?? 'good')
-            : 'miss';
+            : 'great';
           this.finishHold(hi, t, j, deltaMs);
           p.hold = -1;
+          p.used = true;
           return;
         }
       }
       return; // mexer o dedo durante um hold não conta como swipe solto
     }
+    const notes = this.chart.notes;
     let i = -1;
+    let strict = false;
     if (p && p.armed >= 0 && this.states[p.armed].status === 'pending') {
-      const n = this.chart.notes[p.armed];
-      if (Math.abs(t - n.t) <= this.goodWindowS(n)) i = p.armed;
+      const n = notes[p.armed];
+      if (Math.abs(t - n.t) <= this.goodWindowS(n)) {
+        i = p.armed;
+        strict = true;
+      }
     }
     if (i < 0) {
       const ref = p ? p.downX : laneX;
-      i = ref === undefined ? this.findNearestFlick(t, angle) : this.findCandidate(ref, t, 'flick');
+      i = ref === undefined ? this.findNearestFlick(t, angle, false) : this.findCandidate(ref, t, 'flick');
+      if (i >= 0) {
+        const n = notes[i];
+        // dedo novo que começou na pista da nota: o gesto é para ela (direção errada conta)
+        strict = id === null || (!!p && !p.used && Math.abs(p.downX - n.lane) <= OWN_LANE);
+        if (!matchesDir(angle, (n as { dir: SwipeDir }).dir)) {
+          // outra nota de arrastar na janela com a direção certa (swipe duplo, pista vizinha)
+          const alt = this.findNearestFlick(t, angle, true);
+          if (alt >= 0) {
+            i = alt;
+            strict = false;
+          }
+        }
+      }
     }
-    // o dedo pode ter começado numa pista vizinha: vale a nota de arrastar mais próxima no tempo
-    if (i < 0) i = this.findNearestFlick(t, angle);
+    // o dedo pode ter começado numa pista vizinha: vale a nota de arrastar mais próxima, na direção certa
+    if (i < 0) i = this.findNearestFlick(t, angle, true);
     if (i < 0) return;
-    const note = this.chart.notes[i];
+    const note = notes[i];
     if (note.kind !== 'swipe') return;
     const deltaMs = (t - note.t) * 1000;
     const st = this.states[i];
@@ -424,17 +461,21 @@ export class GameSession {
       st.judgment = j;
       st.hitAt = t;
       this.judge(note, 'note', j, deltaMs, t);
-    } else if (Math.abs(deltaMs) <= this.windows.flick.great) {
+      if (p) {
+        p.armed = -1;
+        p.used = true;
+      }
+    } else if (strict && Math.abs(deltaMs) <= this.windows.flick.great) {
       st.status = 'missed';
       st.judgment = 'miss';
       st.hitAt = t;
       this.judge(note, 'note', 'miss', deltaMs, t);
+      if (p) p.armed = -1;
     }
-    if (p) p.armed = -1;
   }
 
-  /** Teclado: swipe pendente mais próximo no tempo, preferindo a direção certa. */
-  private findNearestFlick(t: number, angle: number): number {
+  /** Swipe pendente mais próximo no tempo; `matchOnly`: só os que pedem esta direção. */
+  private findNearestFlick(t: number, angle: number, matchOnly: boolean): number {
     const notes = this.chart.notes;
     let best = -1;
     let bestScore = Infinity;
@@ -444,7 +485,9 @@ export class GameSession {
       if (n.kind !== 'swipe' || this.states[i].status !== 'pending') continue;
       const dt = Math.abs(t - n.t);
       if (dt > this.goodWindowS(n)) continue;
-      const s = dt + (matchesDir(angle, n.dir) ? 0 : 1);
+      const ok = matchesDir(angle, n.dir);
+      if (matchOnly && !ok) continue;
+      const s = dt + (ok ? 0 : 1);
       if (s < bestScore) {
         bestScore = s;
         best = i;
@@ -583,19 +626,22 @@ export class GameSession {
           if (off > HOLD_TOLERANCE) {
             if (st.offPathSince < 0) st.offPathSince = t;
             else if (t - st.offPathSince > HOLD_OFF_PATH_GRACE) {
-              this.finishHold(hi, t, 'miss', 0);
+              // saiu do caminho: vale como soltar antes do fim (nunca é erro depois de acertar a cabeça)
+              this.releaseHold(hi, st.offPathSince);
               continue;
             }
           } else st.offPathSince = -1;
         }
       } else if (st.graceUntil >= 0 && t > st.graceUntil) {
-        this.finishHold(hi, t, 'miss', 0);
+        // depois da pausa o dedo não voltou: conta como soltar ali
+        this.releaseHold(hi, Math.min(t, note.end));
         continue;
       }
       if (!note.endDir && t >= note.end && bound) {
         this.finishHold(hi, Math.min(t, note.end), 'perfectPlus', 0);
       } else if (note.endDir && (t - note.end) * 1000 > this.windows.flick.good) {
-        this.finishHold(hi, t, 'miss', 0);
+        // segurou até o fim mas não deslizou: vale como soltar no fim sem a seta (ÓTIMO), sem erro
+        this.finishHold(hi, t, bound ? 'great' : 'good', 0);
       }
     }
 

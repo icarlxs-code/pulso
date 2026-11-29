@@ -1,197 +1,431 @@
-// Gera os charts (Normal, Difícil, Extremo) de uma música analisada. Cada nota fica no instante exato do
-// ataque real; sons sustentados viram holds; acentos fortes viram swipes.
+// Gera os charts (Normal, Difícil, Extremo) de uma música analisada.
+//
+// Regras tiradas da medição dos vídeos de referência (imagem + som juntos, 6 partidas; ver
+// docs/reference-analysis/video-analysis-4.md):
+//  - cada tecla fica no instante exato de um ataque real do áudio (nada é inventado entre os sons);
+//  - as teclas seguem a grade da música: batida, colcheia, semicolcheia (e tercina), quase nada fora dela;
+//  - seguem a linha principal da música: bumbo e caixa nas músicas de bateria, voz e melodia nas melódicas;
+//  - a quantidade acompanha a energia da música e cresce a cada fase; a velocidade das teclas também
+//    cresce a cada fase (isso fica no desenho, `stageSpeed` em src/game/engine/chart.ts);
+//  - as pistas seguem a altura do som (sobe → direita, desce → esquerda, mesmo som → mesma pista);
+//  - tudo tocável com dois polegares (no máximo duas teclas juntas, uma por polegar).
+// Nada é sorteado: o mesmo áudio gera sempre o mesmo chart.
 import { parseChart, validateChart, type RawChart, type RawNote } from '../game/engine/chart';
 import type { Difficulty, SwipeDir } from '../game/engine/types';
 import { timeToBeat } from '../game/engine/timing';
-import { thumbRepair } from '../game/engine/thumbs';
+import { thumbRepair, THUMB_RULES } from '../game/engine/thumbs';
 import { ANALYZER_VERSION } from './analyzer';
 import type { Analysis, Onset } from './analyzer';
 
-interface P {
-  minGapS: number;
-  laneGapS: number;
+import { GENERATOR_VERSION } from './version';
+
+interface Level {
+  /** Teclas por segundo na energia média da música. */
+  density: number;
+  /** Intervalo mínimo entre duas teclas quaisquer (s). */
+  minGap: number;
+  /** Subdivisões da batida permitidas (1 batida, 2 colcheia, 4 semicolcheia, 3 tercina). */
+  divs: number[];
+  swipe: number;
+  double: number;
+}
+
+interface Profile {
+  /** Um nível por fase (introdução, fase 2, 3, 4, final). */
+  levels: Level[];
+  /** Força mínima do ataque. */
   threshold: number;
+  /** Mesma pista: intervalo mínimo (s). */
+  laneGap: number;
   holdMinS: number;
   holdRate: number;
-  swipeRate: number;
-  doubleRate: number;
   curveRate: number;
   endFlickRate: number;
   dirs: SwipeDir[];
 }
 
-/** Densidade (notas/s) sem chimbal acima da qual o chimbal deixa de virar nota. */
-const HAT_FREE_DENSITY: Record<Difficulty, number> = { normal: 0.8, hard: 1.4, extreme: 2.2 };
-
 const CARD: SwipeDir[] = ['up', 'down', 'left', 'right'];
 const ALL8: SwipeDir[] = [...CARD, 'upLeft', 'upRight', 'downLeft', 'downRight'];
 
-const PARAMS: Record<Difficulty, P> = {
-  normal: { minGapS: 0.42, laneGapS: 0.6, threshold: 0.32, holdMinS: 0.55, holdRate: 1, swipeRate: 0.07, doubleRate: 0, curveRate: 0, endFlickRate: 0, dirs: ['up', 'down'] },
-  hard: { minGapS: 0.21, laneGapS: 0.3, threshold: 0.2, holdMinS: 0.5, holdRate: 0.9, swipeRate: 0.12, doubleRate: 0.08, curveRate: 0.2, endFlickRate: 0.25, dirs: CARD },
-  extreme: { minGapS: 0.12, laneGapS: 0.16, threshold: 0.12, holdMinS: 0.42, holdRate: 0.85, swipeRate: 0.16, doubleRate: 0.15, curveRate: 0.4, endFlickRate: 0.4, dirs: ALL8 },
+const lv = (density: number, minGap: number, divs: number[], swipe: number, double: number): Level => ({ density, minGap, divs, swipe, double });
+
+// Densidades: Extremo dos vídeos = 4 a 7 teclas/s (média 5,5 no Du Hast); Difícil e Normal em degraus abaixo.
+export const PROFILES: Record<Difficulty, Profile> = {
+  normal: {
+    levels: [
+      lv(1.0, 0.42, [1], 0.05, 0),
+      lv(1.15, 0.4, [1], 0.06, 0),
+      lv(1.3, 0.36, [1, 2], 0.07, 0),
+      lv(1.5, 0.33, [1, 2], 0.08, 0.02),
+      lv(1.7, 0.3, [1, 2], 0.09, 0.03),
+    ],
+    threshold: 0.2,
+    laneGap: 0.5,
+    holdMinS: 0.55,
+    holdRate: 0.9,
+    curveRate: 0,
+    endFlickRate: 0,
+    dirs: ['up', 'down'],
+  },
+  hard: {
+    levels: [
+      lv(1.9, 0.22, [1, 2], 0.08, 0.03),
+      lv(2.2, 0.2, [1, 2], 0.1, 0.04),
+      lv(2.5, 0.19, [1, 2, 3], 0.11, 0.05),
+      lv(2.8, 0.18, [1, 2, 4, 3], 0.12, 0.07),
+      lv(3.1, 0.17, [1, 2, 4, 3], 0.14, 0.08),
+    ],
+    threshold: 0.12,
+    laneGap: 0.2,
+    holdMinS: 0.5,
+    holdRate: 0.8,
+    curveRate: 0.2,
+    endFlickRate: 0.25,
+    dirs: CARD,
+  },
+  extreme: {
+    levels: [
+      lv(3.6, 0.12, [1, 2, 4, 3], 0.1, 0.06),
+      lv(4.2, 0.11, [1, 2, 4, 3], 0.12, 0.08),
+      lv(4.8, 0.1, [1, 2, 4, 3], 0.14, 0.1),
+      lv(5.4, 0.095, [1, 2, 4, 3], 0.16, 0.12),
+      lv(6.0, 0.09, [1, 2, 4, 3], 0.18, 0.14),
+    ],
+    threshold: 0.05,
+    laneGap: 0.165,
+    holdMinS: 0.42,
+    holdRate: 0.75,
+    curveRate: 0.4,
+    endFlickRate: 0.4,
+    dirs: ALL8,
+  },
 };
 
-/** Gerador pseudoaleatório determinístico (o mesmo áudio sempre gera o mesmo chart). */
-function rng(seed: number): () => number {
-  let s = seed >>> 0 || 1;
-  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+/** Hash determinístico 0..1 de um instante (mesmo áudio → mesmas escolhas). */
+function hash01(t: number, salt: number): number {
+  let h = (Math.round(t * 1000) * 2654435761 + salt * 40503) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 2246822519) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 3266489917) >>> 0;
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
 }
 
-export function generateChart(a: Analysis, d: Difficulty, songId: string, seed = 7): RawChart {
-  const P = PARAMS[d];
-  const rnd = rng(seed * 31 + d.length);
-  const spb = 60 / a.bpm;
-  // posição em batidas pelo mapa de tempo detectado (com as mudanças de andamento); a conversão de volta
-  // para segundos é exata, então cada nota continua no instante real do ataque
+const GRID_W: Record<number, number> = { 1: 0.5, 2: 0.32, 4: 0.12, 3: 0.12, 8: 0, 0: -0.3 };
+const KIND_W: Record<string, number> = { kick: 0.22, snare: 0.22, melodic: 0.2, bass: 0.1, cymbal: 0.1, hihat: -0.12, other: 0 };
+
+export function generateChart(a: Analysis, d: Difficulty, songId: string): RawChart {
+  const P = PROFILES[d];
   const tempo = a.tempo ?? { offset: a.offset, bpm: a.bpm, beatsPerBar: 4, changes: [] };
   const beatOf = (t: number) => timeToBeat(tempo, t);
   const start = Math.max(a.firstSound + 0.3, 1.8);
-  // como no original: partidas de ~1:30. Se a música for mais longa, o fim vai para um trecho calmo
-  // (pouca energia e poucos ataques), num início de compasso entre 80 e 100 s; depois disso a música
-  // some em fade de ~7 s.
   const end = chooseEnd(a);
-  const stageTimes = [...a.sectionTimes.filter((t) => t > start + 6 && t < end - 6).slice(0, 4), end - 0.3];
-  const clear = d === 'normal' ? 0.75 : 0.5;
-  const energyAt = (t: number) => a.energy[Math.min(a.energy.length - 1, Math.max(0, Math.floor(t)))] ?? 0.5;
+  const beats = a.beats?.length ? a.beats : [];
+  // grade confiável? (músicas sem pulso claro: vale só a força do ataque)
+  const relaxed = (a.gridFit ?? 1) < 0.4 || beats.length < 8;
 
-  // ---------------- candidatos com prioridade
-  type C = { o: Onset; prio: number };
-  const cands: C[] = [];
+  // ---------------- compassos e cabeça do compasso (onde o bumbo mais cai)
+  const beatIdx = (t: number): number => {
+    if (!beats.length) return (t - a.offset) / (60 / a.bpm);
+    let lo = 0, hi = beats.length - 1;
+    if (t <= beats[0]) return (t - beats[0]) / Math.max(0.2, beats[1] - beats[0] || 0.5);
+    if (t >= beats[hi]) return hi + (t - beats[hi]) / Math.max(0.2, beats[hi] - beats[hi - 1] || 0.5);
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (beats[m] <= t) lo = m;
+      else hi = m;
+    }
+    return lo + (t - beats[lo]) / (beats[lo + 1] - beats[lo]);
+  };
+  const phaseW = [0, 0, 0, 0];
+  for (const o of a.onsets) {
+    if (o.grid !== 1 || !(o.kind === 'kick' || o.kind === 'bass')) continue;
+    const b = Math.round(beatIdx(o.t));
+    phaseW[((b % 4) + 4) % 4] += o.strength;
+  }
+  const phase = phaseW.indexOf(Math.max(...phaseW));
+  const beatInBar = (t: number) => ((Math.round(beatIdx(t)) - phase) % 4 + 4) % 4;
+  const barOf = (t: number) => Math.floor((beatIdx(t) - phase + 0.02) / 4);
+  const barStart = (k: number): number => {
+    const i = phase + k * 4;
+    if (beats.length && i >= 0 && i < beats.length) return beats[i];
+    const spb = 60 / a.bpm;
+    return beats.length ? beats[0] + (i * (beats[Math.min(beats.length - 1, 1)] - beats[0] || spb)) : a.offset + i * spb;
+  };
+
+  // ---------------- energia (normalizada no trecho tocado)
+  const energyAt = (t: number) => a.energy[Math.min(a.energy.length - 1, Math.max(0, Math.floor(t)))] ?? 0.5;
+  const played: number[] = [];
+  for (let s = Math.floor(start); s < end; s++) played.push(energyAt(s));
+  played.sort((p, q) => p - q);
+  const eRef = played.length ? played[Math.floor(played.length * 0.85)] || 1 : 1;
+  const eMean = played.length ? played.reduce((x, y) => x + y, 0) / played.length / eRef : 0.7;
+  const energyF = (t0: number, t1: number) => {
+    let s = 0, n = 0;
+    for (let k = Math.floor(t0); k <= Math.floor(t1); k++) {
+      s += energyAt(k);
+      n++;
+    }
+    const e = n ? s / n / eRef : 0.7;
+    // energia média → 1; trechos calmos ficam com menos teclas, os fortes com mais
+    return Math.min(1.2, Math.max(0.45, 1 + (e - eMean) * 0.9));
+  };
+
+  // ---------------- fases: nos pontos em que a música muda de energia, em início de compasso
+  const stageTimes = chooseStages(a, start, end, barStart, barOf);
+  const stageOf = (t: number) => stageTimes.filter((s) => s <= t + 1e-6).length;
+  const clear = d === 'normal' ? 0.7 : 0.45;
+
+  // ---------------- candidatos com pontuação musical
+  type C = { o: Onset; score: number };
+  const byBar = new Map<number, C[]>();
   for (const o of a.onsets) {
     if (o.t < start || o.t > end - 0.4) continue;
-    if (stageTimes.some((s) => Math.abs(o.t - s) < clear)) continue;
-    const e = energyAt(o.t);
+    if (stageTimes.some((s) => o.t > s - clear && o.t < s + 0.18)) continue;
+    const lvl = P.levels[Math.min(P.levels.length - 1, stageOf(o.t))];
     const drum = o.kind === 'kick' || o.kind === 'snare';
-    if (o.strength < P.threshold * (e < 0.35 ? 1.6 : 1) * (drum ? 0.7 : 1)) continue;
-    let prio = o.strength + e * 0.2;
-    // eventos na batida ganham prioridade, mas contratempos e síncopes continuam (o BPM só orienta)
-    if (o.grid === 1) prio += 0.25;
-    else if (o.grid === 2) prio += 0.1;
-    else if (o.grid === undefined && a.steady) {
-      const b = beatOf(o.t);
-      if (Math.abs(b - Math.round(b)) * spb < 0.035) prio += 0.25;
+    if (o.strength < P.threshold * (drum ? 0.7 : 1)) continue;
+    const g = o.grid ?? 0;
+    if (!relaxed) {
+      const ok = lvl.divs.includes(g) || (g === 8 && lvl.divs.includes(4)) || (g === 0 && o.strength > 0.8 && lvl.divs.includes(4));
+      if (!ok) continue;
     }
-    prio += 0.1 * (o.confidence ?? 0.5);
-    // bumbo e caixa mandam: as notas seguem a bateria; chimbal e prato só completam nos níveis altos
-    if (o.kind === 'kick' || o.kind === 'snare') prio += 0.35;
-    else if (o.kind === 'hihat' || o.kind === 'cymbal') prio -= 0.2;
-    else if (o.kind === 'other') prio -= 0.1;
-    if (o.band === 'low' || o.band === 'mid') prio += 0.08;
-    if (o.sustain >= P.holdMinS) prio += 0.15;
-    cands.push({ o, prio });
+    const pos = beatInBar(o.t);
+    let score = o.strength + (relaxed ? 0 : GRID_W[g] ?? 0) + (KIND_W[o.kind ?? 'other'] ?? 0) + 0.1 * (o.confidence ?? 0.5);
+    if (!relaxed && g === 1 && pos === 0) score += 0.15;
+    if (!relaxed && g === 1 && (pos === 1 || pos === 3) && o.kind === 'snare') score += 0.1;
+    if (o.sustain >= P.holdMinS && o.kind === 'melodic') score += 0.1;
+    const bar = barOf(o.t);
+    if (!byBar.has(bar)) byBar.set(bar, []);
+    byBar.get(bar)!.push({ o, score });
   }
-  // A bateria dá o ritmo: chimbal e prato saem do Normal e do Difícil (e só os fortes ficam no Extremo),
-  // a não ser que a música tenha pouca bateria (aí eles seguram o ritmo).
-  const isHat = (o: Onset) => o.kind === 'hihat' || o.kind === 'cymbal';
-  const span = Math.max(1, end - start);
-  const others = cands.filter((c) => !isHat(c.o)).length;
-  if (others / span >= HAT_FREE_DENSITY[d]) {
-    for (let i = cands.length - 1; i >= 0; i--) {
-      const c = cands[i];
-      if (isHat(c.o) && (d !== 'extreme' || c.o.strength < 0.5)) cands.splice(i, 1);
-    }
-  }
+
+  // ---------------- escolha compasso a compasso (densidade da fase × energia do trecho)
   const chosen: Onset[] = [];
-  const taken: number[] = [];
-  // Normal: notas longas reservam o trecho em que soam (nada mais entra ali)
+  const times: number[] = [];
+  const insertSorted = (t: number) => {
+    let i = times.length;
+    while (i > 0 && times[i - 1] > t) i--;
+    times.splice(i, 0, t);
+  };
+  const gapOk = (t: number, gap: number) => {
+    let lo = 0, hi = times.length;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (times[m] < t) lo = m + 1;
+      else hi = m;
+    }
+    return (lo >= times.length || times[lo] - t >= gap - 1e-6) && (lo === 0 || t - times[lo - 1] >= gap - 1e-6);
+  };
   const blocked: [number, number][] = [];
-  for (const c of cands.sort((p, q) => q.prio - p.prio)) {
-    const gap = energyAt(c.o.t) < 0.35 ? P.minGapS * 1.6 : P.minGapS;
-    if (blocked.some(([x, y]) => c.o.t > x && c.o.t < y)) continue;
-    if (taken.every((t) => Math.abs(t - c.o.t) >= gap - 1e-6)) {
+  let carry = 0;
+  const bars = [...byBar.keys()].sort((p, q) => p - q);
+  for (const bar of bars) {
+    const list = byBar.get(bar)!.sort((p, q) => q.score - p.score);
+    const t0 = Math.max(start, barStart(bar));
+    const t1 = Math.min(end, barStart(bar + 1));
+    const span = Math.max(0.2, t1 - t0);
+    const lvl = P.levels[Math.min(P.levels.length - 1, stageOf((t0 + t1) / 2))];
+    const quota = lvl.density * span * energyF(t0, t1) + carry;
+    const want = Math.floor(quota);
+    let got = 0;
+    for (const c of list) {
+      if (got >= want) break;
+      const quiet = energyAt(c.o.t) / eRef < 0.35;
+      const gap = lvl.minGap * (quiet ? 1.5 : 1);
+      if (blocked.some(([x, y]) => c.o.t > x && c.o.t < y)) continue;
+      if (!gapOk(c.o.t, gap)) continue;
       if (d === 'normal' && c.o.sustain >= P.holdMinS + 0.05) {
-        if (taken.some((t) => t > c.o.t && t < c.o.t + c.o.sustain + 0.35)) continue;
+        if (times.some((t) => t > c.o.t && t < c.o.t + c.o.sustain + 0.35)) continue;
         blocked.push([c.o.t, c.o.t + c.o.sustain + 0.35]);
       }
       chosen.push(c.o);
-      taken.push(c.o.t);
+      insertSorted(c.o.t);
+      got++;
     }
+    carry = Math.min(1.5, Math.max(0, quota - got));
   }
   chosen.sort((p, q) => p.t - q.t);
 
-  // ---------------- tipos e pistas
+  // ---------------- altura de cada som (para as pistas seguirem a melodia)
+  const mel = chosen.filter((o) => o.kind === 'melodic' || o.kind === 'other').map((o) => Math.log2(Math.max(40, o.freq ?? 40 + o.centroid * 8000)));
+  mel.sort((p, q) => p - q);
+  const mLo = mel.length ? mel[Math.floor(mel.length * 0.1)] : 7;
+  const mHi = mel.length ? mel[Math.floor(mel.length * 0.9)] : 11;
+  const pitchOf = (o: Onset): number => {
+    switch (o.kind) {
+      case 'kick': return 0.1;
+      case 'bass': return 0.2;
+      case 'snare': return 0.55;
+      case 'hihat': return 0.85;
+      case 'cymbal': return 0.95;
+      default: {
+        const v = Math.log2(Math.max(40, o.freq ?? 40 + o.centroid * 8000));
+        return 0.2 + 0.7 * Math.min(1, Math.max(0, (v - mLo) / Math.max(0.3, mHi - mLo)));
+      }
+    }
+  };
+
+  // ---------------- tipos, pistas e polegares
+  const R = THUMB_RULES;
+  type Thumb = { busy: number; kind: RawNote['k'] | null; hold: { t: number; end: number; x0: number; x1: number; m0: number; m1: number } | null };
+  const thumbs: [Thumb, Thumb] = [{ busy: -9, kind: null, hold: null }, { busy: -9, kind: null, hold: null }];
+  const holdX = (h: NonNullable<Thumb['hold']>, t: number) => (t <= h.m0 ? h.x0 : t >= h.m1 ? h.x1 : h.x0 + ((h.x1 - h.x0) * (t - h.m0)) / (h.m1 - h.m0));
+  const laneFree = [-9, -9, -9];
+  const thumbCan = (th: 0 | 1, lane: number, t: number, until: number): boolean => {
+    const me = thumbs[th];
+    if (me.hold && me.hold.end + R.afterHoldGap > t) return false;
+    const gap = me.kind === 'swipe' ? R.afterSwipeGap : me.kind === 'hold' ? R.afterHoldGap : R.sameThumbGap;
+    if (t - me.busy < gap + 0.01) return false;
+    const other = thumbs[1 - th];
+    if (other.hold && other.hold.end > t - 0.02) {
+      for (let tt = t; tt <= Math.min(until, other.hold.end) + 1e-6; tt += 0.05) {
+        const ox = holdX(other.hold, tt);
+        if (th === 0 ? lane > ox - 0.6 : lane < ox + 0.6) return false;
+      }
+    }
+    return true;
+  };
+  const pickThumb = (lane: number, t: number, until: number): 0 | 1 | null => {
+    const opts: (0 | 1)[] = lane === 0 ? [0] : lane === 2 ? [1] : thumbs[0].busy <= thumbs[1].busy ? [0, 1] : [1, 0];
+    for (const th of opts) if (thumbCan(th, lane, t, until)) return th;
+    return null;
+  };
+
   const notes: RawNote[] = [];
-  const laneFree = [0, 0, 0];
   let lastLane = 1;
-  let lastCent = 0.3;
+  let lastPitch = 0.5;
+  let lastT = -9;
+  let alt = 0;
   for (let i = 0; i < chosen.length; i++) {
     const o = chosen[i];
+    const t = o.t;
     const next = chosen[i + 1]?.t ?? end;
-    let want: number;
-    if (o.band === 'low') want = lastLane >= 1 ? 0 : 2;
-    else if (o.band === 'mid' && Math.abs(o.centroid - lastCent) < 0.02) want = 1;
-    else want = o.centroid > lastCent + 0.015 ? lastLane + 1 : o.centroid < lastCent - 0.015 ? lastLane - 1 : lastLane === 1 ? (rnd() < 0.5 ? 0 : 2) : 1;
-    want = Math.max(0, Math.min(2, want));
-    let lane = -1;
-    for (const L of [0, 1, 2].sort((x, y) => Math.abs(x - want) - Math.abs(y - want) || rnd() - 0.5)) {
-      if (laneFree[L] <= o.t - P.laneGapS + 1e-6) { lane = L; break; }
-    }
-    if (lane < 0) continue;
-    const b = round3(beatOf(o.t));
-    const n: RawNote = { b, l: lane as 0 | 1 | 2, k: 'tap' };
-    // nota longa: o som continua soando (voz, sintetizador, nota esticada)
-    // Normal: a nota longa não se sobrepõe a outras. Difícil/Extremo: o outro polegar toca em outra pista.
-    const sus = d === 'normal' ? Math.min(o.sustain - 0.05, next - o.t - 0.35, 4) : Math.min(o.sustain - 0.05, 4);
-    if (sus >= P.holdMinS && rnd() < P.holdRate) {
-      n.k = 'hold';
-      n.e = round3(beatOf(o.t + sus));
-      if (d !== 'normal' && sus >= 1.0 && rnd() < P.curveRate) {
-        const target = lane === 1 ? (rnd() < 0.5 ? 0 : 2) : d === 'extreme' ? 2 - lane : 1;
-        const m0 = b + (n.e! - b) * 0.3, m1 = b + (n.e! - b) * 0.7;
-        n.p = [[round3(m0), lane], [round3(m1), target]];
+    const pitch = pitchOf(o);
+    const lvl = P.levels[Math.min(P.levels.length - 1, stageOf(t))];
+    // pista desejada pelo contorno da melodia
+    let want = 1;
+    if (lastT > 0) {
+      const dp = pitch - lastPitch;
+      const step = Math.abs(dp) > 0.3 ? 2 : Math.abs(dp) > 0.06 ? 1 : 0;
+      const dir = Math.sign(dp);
+      want = lastLane + dir * step;
+      if (want > 2) want = Math.max(0, lastLane - 1);
+      if (want < 0) want = Math.min(2, lastLane + 1);
+      if (step === 0 && t - laneFree[lastLane] < P.laneGap) {
+        // mesmo som repetido rápido: alterna com a vizinha (padrão vai-e-volta)
+        alt++;
+        want = lastLane === 1 ? (alt % 2 ? 0 : 2) : 1;
       }
-      if (next - (o.t + sus) >= 0.3 && rnd() < P.endFlickRate) n.d = P.dirs[Math.floor(rnd() * P.dirs.length)];
     }
-    if (n.k === 'tap') {
-      // swipe nos acentos: prato, ataques muito fortes e o início de cada frase (compasso 1 de 4)
-      const phraseStart = o.grid === 1 && o.beat !== undefined && Math.round(o.beat) % 16 === 0;
-      const accent = o.strength > 0.8 || o.kind === 'cymbal' || phraseStart || (o.band === 'high' && o.strength > 0.6);
-      const phraseEnd = next - o.t > 0.9;
-      if (rnd() < P.swipeRate * (accent ? 2.2 : 1) * (phraseEnd ? 1.6 : 1)) {
+    // nota longa? (som sustentado: voz, sintetizador, nota esticada)
+    let holdLen = 0;
+    if (o.sustain >= P.holdMinS && o.kind !== 'hihat' && o.kind !== 'cymbal' && hash01(t, 1) < P.holdRate) {
+      holdLen = Math.min(o.sustain - 0.05, 3);
+      if (d === 'normal') holdLen = Math.min(holdLen, next - t - 0.35);
+      else {
+        // termina antes de um trecho que precise dos dois polegares seguidos
+        for (let j = i + 1; j < chosen.length - 1 && chosen[j].t < t + holdLen; j++) {
+          if (chosen[j + 1].t - chosen[j].t < R.sameThumbGap + 0.02) {
+            holdLen = Math.min(holdLen, chosen[j].t - t - 0.12);
+            break;
+          }
+        }
+      }
+      // nunca atravessa uma troca de fase
+      const nextStage = stageTimes.find((s) => s > t);
+      if (nextStage !== undefined) holdLen = Math.min(holdLen, nextStage - t - 0.5);
+      if (holdLen < P.holdMinS) holdLen = 0;
+    }
+    const until = t + holdLen;
+    const order = [0, 1, 2].sort((x, y) => Math.abs(x - want) - Math.abs(y - want) || Math.abs(x - 1) - Math.abs(y - 1));
+    let lane = -1;
+    let thumb: 0 | 1 | null = null;
+    for (const L of order) {
+      if (t - laneFree[L] < P.laneGap - 1e-6) continue;
+      const th = pickThumb(L, t, until);
+      if (th !== null) {
+        lane = L;
+        thumb = th;
+        break;
+      }
+    }
+    if (lane < 0 || thumb === null) continue;
+    const b = round6(beatOf(t));
+    const n: RawNote = { b, l: lane as 0 | 1 | 2, k: 'tap' };
+    let x1 = lane;
+    if (holdLen > 0) {
+      n.k = 'hold';
+      n.e = round6(beatOf(t + holdLen));
+      if (d !== 'normal' && holdLen >= 1.0 && hash01(t, 2) < P.curveRate) {
+        // curva para a pista vizinha, sem cruzar o lado do outro polegar
+        const target = lane === 1 ? (thumb === 0 ? 0 : 2) : 1;
+        const m0 = b + (n.e - b) * 0.3, m1 = b + (n.e - b) * 0.7;
+        n.p = [[round6(m0), lane], [round6(m1), target]];
+        x1 = target;
+      }
+      if (next - (t + holdLen) >= 0.3 && hash01(t, 3) < P.endFlickRate) n.d = d === 'normal' ? 'up' : x1 === 0 ? 'right' : x1 === 2 ? 'left' : 'up';
+    } else {
+      // arrastar nos acentos: prato, início de frase (compasso 1 de 4), ataques muito fortes, fim de frase
+      const pos = beatInBar(t);
+      const phraseStart = o.grid === 1 && pos === 0 && ((barOf(t) % 4) + 4) % 4 === 0;
+      const phraseEnd = next - t > 0.7;
+      const accent = o.kind === 'cymbal' || phraseStart || o.strength > 0.82 || phraseEnd;
+      if (hash01(t, 4) < lvl.swipe * (accent ? 2.5 : 0.6)) {
         n.k = 'swipe';
-        const up = o.centroid >= lastCent;
-        let dir: SwipeDir = up ? 'up' : 'down';
-        if (d === 'extreme' && lane !== lastLane) dir = ((up ? 'up' : 'down') + (lane > lastLane ? 'Right' : 'Left')) as SwipeDir;
-        else if (d === 'hard' && lane !== lastLane && rnd() < 0.4) dir = lane > lastLane ? 'right' : 'left';
+        const nxt = chosen[i + 1];
+        const rising = nxt ? pitchOf(nxt) >= pitch : pitch >= lastPitch;
+        let dir: SwipeDir = rising ? 'up' : 'down';
+        if (d === 'extreme' && lane !== lastLane) dir = ((rising ? 'up' : 'down') + (lane > lastLane ? 'Right' : 'Left')) as SwipeDir;
+        else if (d === 'hard' && lane !== lastLane && hash01(t, 5) < 0.4) dir = lane > lastLane ? 'right' : 'left';
         n.d = P.dirs.includes(dir) ? dir : 'up';
       }
     }
     notes.push(n);
-    const endT = n.k === 'hold' ? o.t + sus : o.t;
-    const occ = new Set<number>([lane, ...(n.p?.map((q) => Math.round(q[1])) ?? [])]);
-    for (const L of occ) laneFree[L] = Math.max(laneFree[L], endT + (n.k === 'hold' ? 0.12 : 0));
-    lastLane = n.p ? Math.round(n.p[n.p.length - 1][1]) : lane;
-    lastCent = o.centroid;
-    // nota dupla: ataque forte em mais de uma faixa ao mesmo tempo
-    if (P.doubleRate > 0 && n.k !== 'hold' && o.strength > 0.7 && (o.bands & 5) === 5 && rnd() < P.doubleRate * 2) {
-      for (const L2 of [0, 1, 2].sort((x, y) => Math.abs(y - lane) - Math.abs(x - lane))) {
-        if (L2 === lane || laneFree[L2] > o.t - P.laneGapS + 1e-6) continue;
+    const th = thumbs[thumb];
+    th.busy = holdLen > 0 ? t + holdLen : t;
+    th.kind = n.k;
+    th.hold = holdLen > 0 ? { t, end: t + holdLen, x0: lane, x1, m0: t + holdLen * 0.3, m1: t + holdLen * 0.7 } : null;
+    for (const L of new Set([lane, x1])) laneFree[L] = Math.max(laneFree[L], t + holdLen + (holdLen > 0 ? 0.12 : 0));
+    // tecla dupla (um polegar em cada lado) nos acentos fortes
+    if (lvl.double > 0 && n.k !== 'hold' && o.strength > 0.6 && (o.grid === 1 || o.kind === 'cymbal' || (o.bands & 5) === 5) && hash01(t, 6) < lvl.double * 3) {
+      const other = (1 - thumb) as 0 | 1;
+      const lanes2 = lane === 1 ? [other === 0 ? 0 : 2] : [lane === 0 ? 2 : 0, 1];
+      for (const L2 of lanes2) {
+        if (L2 === lane || t - laneFree[L2] < P.laneGap) continue;
+        if (other === 0 ? L2 > lane : L2 < lane) continue;
+        if (!thumbCan(other, L2, t, t)) continue;
         notes.push({ b, l: L2 as 0 | 1 | 2, k: n.k, d: n.k === 'swipe' ? n.d : undefined });
-        laneFree[L2] = o.t;
+        thumbs[other].busy = t;
+        thumbs[other].kind = n.k;
+        thumbs[other].hold = null;
+        laneFree[L2] = t;
         break;
       }
     }
+    lastLane = x1;
+    lastPitch = pitch;
+    lastT = t;
   }
-  const stageLanes = [1, 0, 2, 1, 2] as const;
-  stageTimes.forEach((t, i) => notes.push({ b: round3(beatOf(t)), l: stageLanes[i % 5], k: 'stage' }));
+  const stageLanes = [1, 0, 2, 1, 1] as const;
+  stageTimes.forEach((t, i) => notes.push({ b: round6(beatOf(t)), l: stageLanes[i % 5], k: 'stage' }));
   const raw: RawChart = {
     format: 1,
     song: songId,
     difficulty: d,
-    version: `1.0.0+a${a.version ?? ANALYZER_VERSION}`,
+    version: `${GENERATOR_VERSION}+a${a.version ?? ANALYZER_VERSION}`,
     timing: {
       bpm: Math.round(tempo.bpm * 1e6) / 1e6,
-      offset: round5(tempo.offset),
+      offset: round7(tempo.offset),
       beatsPerBar: 4,
       ...(tempo.changes.length ? { changes: tempo.changes.map((c) => ({ beat: c.beat, bpm: Math.round(c.bpm * 1e6) / 1e6 })) } : {}),
     },
-    duration: round3(a.duration),
-    notes: repair(notes.sort((p, q) => p.b - q.b || p.l - q.l), spb),
+    duration: round6(a.duration),
+    notes: repair(notes.sort((p, q) => p.b - q.b || p.l - q.l), 60 / a.bpm),
   };
   // garantia final: sem erros de jogabilidade
   for (let round = 0; round < 3; round++) {
-    // tudo tem de ser tocável com os dois polegares
     {
       const sorted = [...raw.notes].sort((p, q) => p.b - q.b || p.l - q.l);
       const chart = parseChart({ ...raw, notes: sorted });
@@ -206,8 +440,46 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string, seed =
       raw.notes = sorted.filter((n, i) => !bad.has(chart.notes[i]?.id) || n.k === 'stage');
     }
   }
-
   return raw;
+}
+
+/**
+ * Quatro trocas de fase nos pontos em que a música mais muda de energia (início de compasso), bem
+ * espaçadas, e a nota final no fim da partida.
+ */
+function chooseStages(a: Analysis, start: number, end: number, barStart: (k: number) => number, barOf: (t: number) => number): number[] {
+  const span = end - start;
+  const minSep = span / 6.5;
+  // margem antes da primeira e depois da última troca (menor em músicas curtas)
+  const edge = Math.min(8, span * 0.12);
+  const win = Math.min(8, span * 0.1);
+  const mean = (t0: number, t1: number) => {
+    let s = 0, n = 0;
+    for (let k = Math.floor(Math.max(0, t0)); k < Math.ceil(t1); k++) if (a.energy[k] !== undefined) { s += a.energy[k]; n++; }
+    return n ? s / n : 0;
+  };
+  const cands: { t: number; sc: number }[] = [];
+  const k0 = barOf(start + edge), k1 = barOf(end - edge);
+  for (let k = k0; k <= k1; k++) {
+    const t = barStart(k);
+    if (t < start + edge || t > end - edge) continue;
+    const jump = Math.abs(mean(t, t + win) - mean(t - win, t));
+    // seções da análise (blocos de 4 compassos) ganham preferência
+    const sect = a.sectionTimes.some((s) => Math.abs(s - t) < 0.3) ? 0.05 : 0;
+    cands.push({ t, sc: jump + sect });
+  }
+  const chosen: number[] = [];
+  for (const c of [...cands].sort((p, q) => q.sc - p.sc)) {
+    if (chosen.length >= 4) break;
+    if (chosen.every((x) => Math.abs(x - c.t) >= minSep)) chosen.push(c.t);
+  }
+  // completa com pontos espaçados por igual (em início de compasso)
+  for (let i = 1; chosen.length < 4 && i <= 4; i++) {
+    const target = start + (span * i) / 5;
+    const best = cands.length ? cands.reduce((p, q) => (Math.abs(q.t - target) < Math.abs(p.t - target) ? q : p)).t : target;
+    if (chosen.every((x) => Math.abs(x - best) >= minSep * 0.6)) chosen.push(best);
+  }
+  return [...chosen.sort((p, q) => p - q), end - 0.3];
 }
 
 /** Fim da partida: a música inteira se for curta; senão um ponto calmo entre 80 e 100 s. */
@@ -240,12 +512,16 @@ function occupied(n: RawNote): number[] {
 
 function repair(notes: RawNote[], spb: number): RawNote[] {
   const out: RawNote[] = [];
-  // na mesma pista, duas notas precisam de ~170 ms entre elas (vídeos de referência): sem notas empilhadas
-  const gap = Math.max(0.17, Math.min(0.09, spb * 0.2)) / spb;
-  for (const n of notes) {
-    let ok = out.every((x) => {
+  // na mesma pista, duas notas precisam de ~165 ms entre elas (vídeos de referência): sem notas empilhadas
+  const gap = 0.16 / spb;
+  // notas de fase primeiro: nunca saem
+  const ordered = [...notes.filter((n) => n.k === 'stage'), ...notes.filter((n) => n.k !== 'stage')];
+  for (const n of ordered) {
+    const ne = n.e ?? n.b;
+    let ok = n.k === 'stage' || out.every((x) => {
       const xe = x.e ?? x.b;
-      return !(occupied(x).some((l) => occupied(n).includes(l)) && n.b < xe + gap - 1e-9 && n.b >= x.b);
+      if (!occupied(x).some((l) => occupied(n).includes(l))) return true;
+      return n.b >= xe + gap - 1e-9 || x.b >= ne + gap - 1e-9;
     });
     if (ok) {
       const sim = out.filter((x) => Math.abs(x.b - n.b) < 1e-6).length;
@@ -254,9 +530,9 @@ function repair(notes: RawNote[], spb: number): RawNote[] {
     }
     if (ok) out.push(n);
   }
-  return out;
+  return out.sort((p, q) => p.b - q.b || p.l - q.l);
 }
 
 // batidas com 6 casas: 1 µs a 60 BPM; nada de arredondar o instante do ataque
-const round3 = (v: number) => Math.round(v * 1e6) / 1e6;
-const round5 = (v: number) => Math.round(v * 1e7) / 1e7;
+const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
+const round7 = (v: number) => Math.round(v * 1e7) / 1e7;

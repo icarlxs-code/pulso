@@ -3,6 +3,7 @@
 import { audioUrl, coverUrl, loadChart, loadImage, type SongMeta } from '../data/catalog';
 import { AudioEngine, AudioLoadError } from './audio/AudioEngine';
 import { buildAutoplay, feedAutoplay, type ScheduledInput } from './engine/autoplay';
+import { parseChart, type RawChart } from './engine/chart';
 import { GameSession, type GameEvent } from './engine/session';
 import type { AttemptStats, Chart, Difficulty, NoteKind } from './engine/types';
 import { InputController } from './input/InputController';
@@ -41,6 +42,11 @@ export interface GameSetup {
   settings: GameSettings;
   autoplay?: boolean;
   tutorial?: boolean;
+  /**
+   * Música enviada com charts de um gerador antigo: refaz as notas a partir do áudio decodificado.
+   * Devolve os charts novos (ou null se não precisou / não deu).
+   */
+  upgradeCharts?(song: SongMeta, buffer: AudioBuffer): Promise<Record<Difficulty, RawChart> | null>;
 }
 
 export interface FinishInfo {
@@ -52,6 +58,8 @@ export interface FinishInfo {
 
 export interface GameCallbacks {
   onPhase(phase: GamePhase): void;
+  /** Texto de andamento do carregamento (ex.: refazendo as notas). */
+  onLoadStatus?(text: string | null): void;
   onCountdown?(n: number): void;
   onError?(message: string, retryable: boolean): void;
   onFinish(info: FinishInfo): void;
@@ -124,10 +132,13 @@ export class GameController {
     this.input = new InputController(canvas, {
       toSongTime: (ts) => this.audio.eventSongTime(ts),
       laneXAt: (x, y) => this.renderer.laneXAt(x, y),
-      flickDistance: () => Math.max(22, this.renderer.laneWidth * 0.22),
+      // limiar do arrasto mais curto: um polegar rápido percorre pouco; arrastos que sobram de outro gesto
+      // não erram notas (a sessão só pune direção errada quando o dedo encostou na nota de arrastar)
+      flickDistance: () => Math.max(18, this.renderer.laneWidth * 0.18),
       onAnyDown: () => this.handleAnyDown(),
-      onPress: (laneX) => this.renderer.press(laneX, performance.now() / 1000),
-      onRelease: (laneX) => this.renderer.release(laneX, performance.now() / 1000),
+      onPress: (id, laneX) => this.renderer.press(id, laneX, performance.now() / 1000),
+      onMoveLane: (id, laneX) => this.renderer.movePress(id, laneX),
+      onRelease: (id) => this.renderer.release(id, performance.now() / 1000),
       haptics: () => this.setup.settings.haptics,
     });
   }
@@ -158,7 +169,21 @@ export class GameController {
         .catch(() => undefined);
       // O áudio só pode ser decodificado com o contexto criado; criar o contexto aqui funciona porque o
       // jogador chegou nesta tela por um toque. Se o navegador exigir, o toque em "começar" retoma.
-      await this.audio.load(audioUrl(song), song.local ? -1 : song.firstSound, this.abort.signal);
+      const track = await this.audio.load(audioUrl(song), song.local ? -1 : song.firstSound, this.abort.signal);
+      // charts de um gerador antigo: refaz as notas pelo áudio (uma vez por música; depois fica salvo)
+      if (this.setup.upgradeCharts && song.local && !this.destroyed) {
+        this.cb.onLoadStatus?.('Ajustando as notas ao ritmo da música…');
+        const fresh = await this.setup.upgradeCharts(song, track.buffer).catch(() => null);
+        this.cb.onLoadStatus?.(null);
+        if (fresh?.[difficulty]) {
+          try {
+            this.chart = parseChart(fresh[difficulty]);
+          } catch {
+            /* mantém o chart anterior */
+          }
+        }
+      }
+      if (this.destroyed) return;
       this.audio.userOffsetMs = this.setup.settings.offsetMs;
       this.audio.setVolumes({
         music: this.setup.settings.musicVolume,
@@ -442,8 +467,9 @@ export class GameController {
           progress: s.tracker.progress(),
           tone: s.tracker.tone(),
           intensity: s.tracker.intensity(),
+          streak: s.streak,
         }
-      : { stageLabel: 'INTRO', score: 0, multiplier: 1, progress: 0, tone: 'white' as const, intensity: 0 };
+      : { stageLabel: 'INTRO', score: 0, multiplier: 1, progress: 0, tone: 'white' as const, intensity: 0, streak: 0 };
     const mode = this.phase === 'ready' || this.phase === 'loading' || this.phase === 'error'
       ? 'ready'
       : this.phase === 'finishing' || this.phase === 'finished'
@@ -452,6 +478,7 @@ export class GameController {
           ? 'paused'
           : 'playing';
     const drawT = t + (this.setup.settings.visualOffsetMs ?? 0) / 1000;
+    this.renderer.glFire = !!this.fx && this.fxOn;
     this.renderer.draw(drawT, now, s, mode, hud, this.audio.bands(this.bands));
     if (this.fx && this.fxOn) {
       try {

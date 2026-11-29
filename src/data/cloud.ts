@@ -73,3 +73,9 @@ export async function publishSong(rec: UserSongRecord): Promise<void> {
   });
   if (error) throw error;
 }
+
+/** Troca os charts de uma música já publicada (charts refeitos por uma versão nova do gerador). */
+export async function updateRemoteCharts(id: string, charts: Record<string, RawChart>): Promise<void> {
+  const { error } = await sb.from('songs').update({ charts }).eq('id', id);
+  if (error) throw error;
+}

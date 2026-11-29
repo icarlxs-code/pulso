@@ -13,6 +13,16 @@ export interface FxParams {
   /** Pulso da batida 0..1. */
   pump: number;
   reduceFlash: boolean;
+  /** Fogo da sequência 0..1 (chamas nas bordas e embaixo, calor ondulando a imagem). */
+  fire?: number;
+  /** Rajada de fogo 0..1 ao subir de nível (as chamas sobem mais por um instante). */
+  fireKick?: number;
+  /** Tempo de parede (s), para animar as chamas. */
+  time?: number;
+  /** Movimento reduzido: chamas paradas (sem ondulação). */
+  still?: boolean;
+  /** Geometria da pista em coordenadas 0..1 (y de baixo para cima): [yZona, meiaLarguraZona, yTopo, meiaLarguraTopo]. */
+  track?: [number, number, number, number];
 }
 
 const VS = `
@@ -53,6 +63,66 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
 
+// Chamas procedurais (ruído fractal subindo), em baixa resolução: o fogo é macio, então 1/3 da tela basta.
+// Nascem na base da tela e sobem pelas laterais, fora das pistas; na base só até abaixo da zona de acerto.
+const FIRE = `
+precision mediump float;
+varying vec2 uv;
+uniform float fire;
+uniform float kick;
+uniform float time;
+uniform float aspect;
+uniform vec3 tint;
+uniform vec4 track; // zona de acerto: y, meia-largura; topo da pista: y, meia-largura (coordenadas 0..1)
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int k = 0; k < 4; k++) { v += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+  return v;
+}
+vec3 ramp(float k) {
+  // brasa → vermelho → laranja → amarelo → branco; no fogo máximo o núcleo puxa para a cor da música
+  vec3 c = mix(vec3(0.0), vec3(0.85, 0.08, 0.02), smoothstep(0.0, 0.35, k));
+  c = mix(c, vec3(1.0, 0.45, 0.05), smoothstep(0.3, 0.6, k));
+  c = mix(c, vec3(1.0, 0.85, 0.35), smoothstep(0.55, 0.85, k));
+  c = mix(c, mix(vec3(1.0), tint * 0.6 + 0.6, smoothstep(0.85, 1.0, fire)), smoothstep(0.8, 1.0, k));
+  return c;
+}
+void main() {
+  if (fire < 0.005) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  float x = uv.x, y = uv.y;
+  float lift = fire * (1.0 + kick * 0.6);
+  // fora da pista: as chamas sobem pelas bordas, acompanhando a perspectiva da pista
+  float halfW = mix(track.y, track.w, clamp((y - track.x) / max(0.05, track.z - track.x), -0.8, 1.2));
+  float outside = abs(x - 0.5) - halfW;
+  // as chamas lambem a borda da pista (trilho e um pouco da pista de fora), mas não chegam ao centro
+  float sideMask = smoothstep(-0.07, 0.02, outside);
+  vec2 q = vec2(x * 5.0 * aspect, y * 3.2 - time * 1.9);
+  float n = fbm(q + vec2(0.0, fbm(q * 0.7 + time * 0.25) * 1.4));
+  // chama: forte perto da base, recortada pelo ruído, afinando para cima
+  float hS = 0.25 + 0.6 * lift;
+  float kS = clamp(((hS - y) / hS + (n - 0.5) * 1.1) * 1.4, 0.0, 1.0) * sideMask;
+  // horizonte em chamas: uma parede de fogo atrás do fim da pista (de onde as teclas nascem)
+  float hT = 0.04 + 0.11 * lift;
+  float topMask = smoothstep(track.z - 0.03, track.z + 0.01, y);
+  float kT = clamp(((track.z + hT - y) / hT + (n - 0.5) * 1.3) * 1.3, 0.0, 1.0) * topMask * smoothstep(0.15, 0.45, fire) * 0.85;
+  // na base, por toda a largura, mas só abaixo da zona de acerto (as teclas ficam sempre legíveis)
+  float hB = min(track.x - 0.08, 0.03 + 0.12 * lift);
+  float kB = clamp(((hB - y) / max(hB, 0.02) + (n - 0.5) * 0.9) * 1.2, 0.0, 1.0);
+  float k = max(max(kS, kB), kT);
+  // línguas de fogo que se soltam pelas bordas
+  float tongue = fbm(vec2(x * 9.0, y * 2.0 - time * 2.6)) * sideMask * smoothstep(hS * 1.5, hS * 0.5, y);
+  k = max(k, tongue * 0.8 * lift);
+  k = smoothstep(0.04, 0.95, k);
+  vec3 c = ramp(k) * k * (0.8 + 0.7 * fire);
+  gl_FragColor = vec4(c, 1.0);
+}`;
+
 const FINAL = `
 precision mediump float;
 varying vec2 uv;
@@ -66,15 +136,24 @@ uniform float vign;
 uniform float sat;
 uniform vec3 tint;
 uniform float flash;
+uniform sampler2D fireTex;
+uniform float fire;
+uniform float haze;
+uniform float time;
 void main() {
   vec2 d = uv - 0.5;
   float r2 = dot(d, d);
+  // calor: a imagem ondula onde há chama (só perto das chamas; as notas no centro ficam firmes)
+  vec3 fl = texture2D(fireTex, uv).rgb;
+  float fk = dot(fl, vec3(0.33));
+  vec2 wav = vec2(sin(uv.y * 60.0 - time * 9.0), cos(uv.x * 40.0 + time * 7.0)) * haze * fk;
+  vec2 st = uv + wav;
   // aberração cromática só nas bordas (o centro, onde estão as notas, fica nítido)
   vec2 off = d * aberr * r2;
   vec3 c;
-  c.r = texture2D(scene, uv + off).r;
-  c.g = texture2D(scene, uv).g;
-  c.b = texture2D(scene, uv - off).b;
+  c.r = texture2D(scene, st + off).r;
+  c.g = texture2D(scene, st).g;
+  c.b = texture2D(scene, st - off).b;
   vec3 bl = texture2D(b1, uv).rgb * 0.55 + texture2D(b2, uv).rgb * 0.8 + texture2D(b3, uv).rgb * 1.1;
   c += bl * bloom;
   // realce de cor
@@ -84,6 +163,10 @@ void main() {
   c *= 1.0 - vign * smoothstep(0.12, 0.65, r2);
   // clarão do marco, na cor da música
   c += tint * flash * (0.55 - r2 * 0.4);
+  // fogo por cima (luz somada, como chama de verdade) e brilho quente nas bordas da tela
+  c += fl * 1.15;
+  float edge = smoothstep(0.1, 0.32, r2) * fire;
+  c += vec3(1.0, 0.38, 0.06) * edge * 0.22;
   gl_FragColor = vec4(c, 1.0);
 }`;
 
@@ -96,9 +179,10 @@ interface Target {
 
 export class PostFX {
   private gl: WebGLRenderingContext;
-  private progs: Record<'bright' | 'blur' | 'final', WebGLProgram>;
+  private progs: Record<'bright' | 'blur' | 'final' | 'fire', WebGLProgram>;
   private scene: WebGLTexture;
   private levels: { a: Target; b: Target }[] = [];
+  private fireT: Target | null = null;
   private W = 0;
   private H = 0;
 
@@ -117,7 +201,7 @@ export class PostFX {
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    this.progs = { bright: this.prog(BRIGHT), blur: this.prog(BLUR), final: this.prog(FINAL) };
+    this.progs = { bright: this.prog(BRIGHT), blur: this.prog(BLUR), final: this.prog(FINAL), fire: this.prog(FIRE) };
     this.scene = this.texture();
   }
 
@@ -174,6 +258,11 @@ export class PostFX {
         gl.deleteTexture(t.tex);
       }
     }
+    if (this.fireT) {
+      gl.deleteFramebuffer(this.fireT.fb);
+      gl.deleteTexture(this.fireT.tex);
+    }
+    this.fireT = this.target(Math.max(8, Math.round(w / 3)), Math.max(8, Math.round(h / 3)));
     // três níveis de bloom: 1/4, 1/8 e 1/16 da tela (largo e macio, como lente de câmera)
     this.levels = [4, 8, 16].map((k) => {
       const lw = Math.max(8, Math.round(w / k)), lh = Math.max(8, Math.round(h / k));
@@ -238,6 +327,17 @@ export class PostFX {
       input = lv.a.tex;
     });
     const t = hexRgb(p.tint);
+    const fire = Math.max(0, Math.min(1, p.fire ?? 0));
+    const time = p.still ? 0 : (p.time ?? 0) % 1000;
+    this.draw(this.progs.fire, this.fireT, (u) => {
+      gl.uniform1f(u('fire'), fire);
+      gl.uniform1f(u('kick'), p.fireKick ?? 0);
+      gl.uniform1f(u('time'), time);
+      gl.uniform1f(u('aspect'), this.W / Math.max(1, this.H));
+      gl.uniform3f(u('tint'), t[0], t[1], t[2]);
+      const tr = p.track ?? [0.28, 0.45, 0.75, 0.22];
+      gl.uniform4f(u('track'), tr[0], tr[1], tr[2], tr[3]);
+    });
     this.draw(this.progs.final, null, (u) => {
       this.bind(0, this.scene);
       this.bind(1, this.levels[0].a.tex);
@@ -247,6 +347,11 @@ export class PostFX {
       gl.uniform1i(u('b1'), 1);
       gl.uniform1i(u('b2'), 2);
       gl.uniform1i(u('b3'), 3);
+      this.bind(4, this.fireT!.tex);
+      gl.uniform1i(u('fireTex'), 4);
+      gl.uniform1f(u('fire'), fire);
+      gl.uniform1f(u('haze'), p.still || p.reduceFlash ? 0 : 0.004);
+      gl.uniform1f(u('time'), time);
       gl.uniform1f(u('bloom'), 0.35 + h * 0.55 + p.pump * h * 0.25);
       gl.uniform1f(u('aberr'), p.reduceFlash ? 0 : 0.003 + h * 0.008 + p.flash * 0.03);
       gl.uniform1f(u('vign'), 0.3);
@@ -264,6 +369,11 @@ export class PostFX {
       gl.deleteTexture(t.tex);
     }
     this.levels = [];
+    if (this.fireT) {
+      gl.deleteFramebuffer(this.fireT.fb);
+      gl.deleteTexture(this.fireT.tex);
+      this.fireT = null;
+    }
     gl.deleteTexture(this.scene);
     this.W = this.H = 0;
   }

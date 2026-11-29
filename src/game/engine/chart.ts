@@ -14,6 +14,13 @@ import type {
 import { DIFFICULTIES, SWIPE_DIRS } from './types';
 import { DIFFICULTY_RULES } from './rules';
 
+/** Limites do tempo que a tecla fica visível antes do acerto (s), por dificuldade (antes das fases). */
+export const APPROACH_LIMITS: Record<Difficulty, [number, number]> = {
+  normal: [1.2, 1.6],
+  hard: [1.0, 1.35],
+  extreme: [0.85, 1.1],
+};
+
 /** Nota como fica no arquivo JSON. */
 export interface RawNote {
   /** Batida do acerto. */
@@ -91,7 +98,10 @@ export function parseChart(raw: RawChart): Chart {
   let stage = 0;
   for (const n of notes) if (n.kind === 'stage') n.stage = ++stage;
   const bpmBase = raw.timing.bpm;
-  const approach = (DIFFICULTY_RULES[raw.difficulty].visibleBeats * 60) / bpmBase;
+  // tempo de tela: batidas visíveis da dificuldade, mas dentro de limites (música lenta não deixa as
+  // teclas preguiçosas; música rápida não deixa curto demais para ler)
+  const [aMin, aMax] = APPROACH_LIMITS[raw.difficulty];
+  const approach = Math.min(aMax, Math.max(aMin, (DIFFICULTY_RULES[raw.difficulty].visibleBeats * 60) / bpmBase));
   return {
     songId: raw.song,
     difficulty: raw.difficulty,

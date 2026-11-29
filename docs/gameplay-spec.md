@@ -7,7 +7,11 @@ Valores **efetivamente usados no código** (`src/game/engine/rules.ts`). Origem 
 
 - 3 pistas em perspectiva; a câmera tem razão distância/janela de 3,4 [V].
 - Velocidade relativa ao BPM: a pista mostra N batidas [APK: padrão 2,0].
-  Normal 2,8 · Difícil 2,4 · Extremo 2,0 batidas visíveis [D]. O jogador ajusta de 0,7× a 1,6× (só visual).
+  Normal 2,8 · Difícil 2,4 · Extremo 2,0 batidas visíveis [D], limitadas a 1,2–1,6 s · 1,0–1,35 s · 0,85–1,1 s
+  (música lenta não deixa as teclas preguiçosas). O jogador ajusta de 0,7× a 1,6× (só visual).
+- **A cada fase as teclas aceleram** e nunca voltam: ×1,00 → ×1,09 → ×1,18 → ×1,27 → ×1,32, com troca suave de
+  0,6 s na nota de fase [V: medido em 6 partidas, `reference-analysis/video-analysis-4.md`]. O desenho usa a posição
+  acumulada, então nenhuma tecla pula; o julgamento é por tempo e não muda (`src/game/engine/scroll.ts`).
 - Zona de acerto em 71,7% da altura; texto de julgamento em 31% [V].
 
 ## Tipos de nota
@@ -17,11 +21,20 @@ Valores **efetivamente usados no código** (`src/game/engine/rules.ts`). Origem 
 | Toque | tocar | 1 |
 | Swipe (8 direções) | deslizar na direção (60° de tolerância nas retas, 45° nas diagonais [APK]) | 1 |
 | Hold | segurar do início ao fim | 2 (cabeça + fim) + batidas intermediárias |
-| Hold curvo | segurar acompanhando o caminho (tolerância de 0,9 pista; 150 ms fora quebra) [D] | idem |
+| Hold curvo | segurar acompanhando o caminho (tolerância de 1,0 pista; 250 ms fora vale como soltar ali) [D] | idem |
 | Hold com swipe final | segurar e deslizar no fim | idem; soltar sem deslizar perto do fim = ÓTIMO [D] |
 | Nota de fase | tocar; avança a fase (INTRO → FASE 2 → 3 → 4 → FINAL → MÚSICA COMPLETA) [V] | 1 + bônus |
 
-Um toque perto da divisa (até 0,85 pista) pode pegar a nota da pista vizinha [APK: `SingleTouchCouldClaimAdjacentInteraction`].
+Qual nota um toque acerta [D, a partir de `SingleTouchCouldClaimAdjacentInteraction` do APK]:
+1. a nota da pista do dedo vem primeiro; a da pista vizinha (até 1,5 pista de distância) só quando a pista do dedo
+   não tem nota agora (dois polegares em notas lado a lado, dedo fora do centro);
+2. na mesma pista vale a nota mais cedo; só passa para a seguinte se a mais cedo já estiver fora do ÓTIMO;
+3. toque sem nota por perto só acende a pista: **não é erro** (polegar encostando sem querer não encerra a partida).
+
+Arrastar: direção errada só é erro quando o dedo encostou na própria nota de arrastar (ou começou na pista dela sem
+ter tocado outra nota). Arrasto que sobra de outro gesto (polegar rolando ao soltar, fim de nota longa, o outro
+dedo) nunca erra: acerta na direção certa ou é ignorado. Cada dedo é independente: tocar, segurar e arrastar ao
+mesmo tempo com dedos diferentes funciona.
 
 ## Julgamento
 
@@ -33,7 +46,7 @@ Janelas = fração da área-alvo, convertida em ms pelo BPM [APK], com limites [
 | PERFEITO | 0,3 | 1,0 | 50–90 | 200 |
 | ÓTIMO | 1,0 | 1,6 | 110–250 | 100 |
 | BOM | 1,45 | 2,0 | 150–320 | 0 |
-| ERROU | nota passou sem ação, swipe na direção errada, hold solto cedo | | | 0 |
+| ERROU | nota passou sem ação, swipe na direção errada (dedo na nota), cabeça do hold perdida | | | 0 |
 
 Área-alvo = 0,21 × janela visível [V]. Exemplo: 125 BPM no Extremo → PERFEITO+ ±40 ms, PERFEITO ±60 ms,
 ÓTIMO ±202 ms. As janelas não mudam com a velocidade escolhida pelo jogador.

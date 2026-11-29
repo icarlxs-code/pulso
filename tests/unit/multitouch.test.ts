@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { GameSession, type GameEvent } from '../../src/game/engine/session';
-import type { RawNote } from '../../src/game/engine/chart';
 import { at, makeChart } from './helpers';
 
 function judges(events: GameEvent[]) {

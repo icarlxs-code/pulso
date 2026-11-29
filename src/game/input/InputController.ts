@@ -19,8 +19,9 @@ export interface InputOptions {
   onAnyDown?(): boolean;
   haptics?(): boolean;
   /** Realce visual imediato ao encostar/soltar (antes de qualquer julgamento). */
-  onPress?(laneX: number): void;
-  onRelease?(laneX: number): void;
+  onPress?(id: number, laneX: number): void;
+  onMoveLane?(id: number, laneX: number): void;
+  onRelease?(id: number): void;
 }
 
 const LANE_KEYS: Record<string, number> = {
@@ -88,6 +89,8 @@ export class InputController {
 
   /** Solta todos os dedos (pausa, troca de app). A sessão é avisada pelo controlador. */
   cancelAll(): void {
+    for (const id of this.active) this.opts.onRelease?.(id);
+    for (const id of this.keysHeld) this.opts.onRelease?.(id);
     this.active.clear();
     this.keysHeld = [];
     this.recognizer.clear();
@@ -105,10 +108,15 @@ export class InputController {
     const [x, y] = this.local(ev);
     const t = this.opts.toSongTime(ev.timeStamp);
     this.recognizer.setMinDistance(this.opts.flickDistance());
+    // mesmo id ainda ativo (a soltura anterior se perdeu): fecha o toque antigo antes de abrir o novo
+    if (this.active.has(ev.pointerId)) {
+      this.target.pointerUp(ev.pointerId, t, this.opts.laneXAt(x, y));
+      this.opts.onRelease?.(ev.pointerId);
+    }
     this.recognizer.down(ev.pointerId, x, y, ev.timeStamp);
     this.active.add(ev.pointerId);
     const laneX = this.opts.laneXAt(x, y);
-    this.opts.onPress?.(laneX);
+    this.opts.onPress?.(ev.pointerId, laneX);
     this.target.pointerDown(ev.pointerId, t, laneX);
     if (this.opts.haptics?.() && 'vibrate' in navigator) navigator.vibrate?.(6);
   };
@@ -123,18 +131,24 @@ export class InputController {
       const f = this.recognizer.move(ev.pointerId, x, y, e.timeStamp);
       const laneX = this.opts.laneXAt(x, y);
       this.target.pointerMove(ev.pointerId, this.opts.toSongTime(e.timeStamp), laneX);
-      if (f) this.target.flick(ev.pointerId, this.opts.toSongTime(f.t), f.angle);
+      if (f) this.target.flick(ev.pointerId, this.opts.toSongTime(f.t), f.angle, laneX);
     }
+    const [lx, ly] = this.local(ev);
+    this.opts.onMoveLane?.(ev.pointerId, this.opts.laneXAt(lx, ly));
   };
 
   private onUp = (ev: PointerEvent): void => {
     if (!this.active.has(ev.pointerId)) return;
     this.active.delete(ev.pointerId);
-    if (!this.enabled || !this.target) return;
+    if (!this.enabled || !this.target) {
+      this.opts.onRelease?.(ev.pointerId);
+      return;
+    }
     const [x, y] = this.local(ev);
-    const f = this.recognizer.up(ev.pointerId, x, y, ev.timeStamp);
-    if (f) this.target.flick(ev.pointerId, this.opts.toSongTime(f.t), f.angle);
-    this.opts.onRelease?.(this.opts.laneXAt(x, y));
+    this.opts.onRelease?.(ev.pointerId);
+    // cancelamento do sistema (gesto da borda, alerta): não vale como arrasto
+    const f = ev.type === 'pointerup' ? this.recognizer.up(ev.pointerId, x, y, ev.timeStamp) : (this.recognizer.cancel(ev.pointerId), null);
+    if (f) this.target.flick(ev.pointerId, this.opts.toSongTime(f.t), f.angle, this.opts.laneXAt(x, y));
     this.target.pointerUp(ev.pointerId, this.opts.toSongTime(ev.timeStamp), this.opts.laneXAt(x, y));
   };
 
@@ -154,7 +168,7 @@ export class InputController {
       const id = 900 + lane;
       if (this.keysHeld.includes(id)) return;
       this.keysHeld.push(id);
-      this.opts.onPress?.(lane);
+      this.opts.onPress?.(id, lane);
       this.target.pointerDown(id, t, lane);
     } else if (angle !== undefined) {
       const held = this.keysHeld[this.keysHeld.length - 1];
@@ -167,7 +181,7 @@ export class InputController {
     if (lane === undefined || !this.target) return;
     const id = 900 + lane;
     this.keysHeld = this.keysHeld.filter((k) => k !== id);
-    this.opts.onRelease?.(lane);
+    this.opts.onRelease?.(id);
     if (this.enabled) this.target.pointerUp(id, this.opts.toSongTime(ev.timeStamp), lane);
   };
 }

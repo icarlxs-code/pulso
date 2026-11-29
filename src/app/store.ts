@@ -1,7 +1,9 @@
 // Estado global do app (perfil, ajustes, progresso, catálogo) com persistência local.
 import { useSyncExternalStore } from 'react';
-import { type SongMeta } from '../data/catalog';
-import { listRemoteSongs, publishSong } from '../data/cloud';
+import { forgetCharts, type SongMeta } from '../data/catalog';
+import { listRemoteSongs, publishSong, updateRemoteCharts } from '../data/cloud';
+import { chartIsStale, GENERATOR_VERSION } from '../analysis/version';
+import type { RawChart } from '../game/engine/chart';
 import {
   DEFAULT_SETTINGS,
   SCHEMA_VERSION,
@@ -137,6 +139,79 @@ export async function refreshCatalog(): Promise<void> {
   setState({
     catalog: [...remote, ...userSongs.filter((s) => !remoteIds.has(s.id))],
     catalogError: null,
+  });
+}
+
+type ChartSet = Record<Difficulty, RawChart>;
+
+/** Os charts de uma música enviada foram feitos por uma versão antiga do gerador? */
+export function songChartsStale(song: SongMeta): boolean {
+  if (!song.local) return false;
+  return (['normal', 'hard', 'extreme'] as const).some((d) => chartIsStale(song.local!.charts[d]?.version));
+}
+
+const upgrading = new Map<string, Promise<ChartSet | null>>();
+
+/**
+ * Refaz os charts de uma música enviada com o gerador atual, a partir do áudio já decodificado para a
+ * partida (roda num Web Worker, sem travar a tela). O resultado fica salvo no aparelho e vai para a nuvem,
+ * então cada música é refeita uma vez só (para todo mundo).
+ */
+export function upgradeSongCharts(song: SongMeta, buffer: AudioBuffer): Promise<ChartSet | null> {
+  if (!songChartsStale(song)) return Promise.resolve(null);
+  let p = upgrading.get(song.id);
+  if (!p) {
+    p = (async () => {
+      const key = `charts:${song.id}`;
+      const cached = await storage.get<{ version: string; charts: ChartSet }>(key).catch(() => undefined);
+      let charts: ChartSet;
+      if (cached && cached.version === GENERATOR_VERSION) charts = cached.charts;
+      else {
+        charts = await analyzeInWorker(buffer, song.id);
+        await storage.set(key, { version: GENERATOR_VERSION, charts }).catch(() => undefined);
+        updateRemoteCharts(song.id, charts).catch(() => {
+          // sem conexão ou sem permissão: o aparelho continua com a versão nova salva
+        });
+      }
+      song.local!.charts = charts;
+      forgetCharts(song.id);
+      const rec = userRecords.find((r) => r.id === song.id);
+      if (rec) {
+        rec.charts = charts;
+        storage.putSong(rec).catch(() => undefined);
+      }
+      return charts;
+    })().catch(() => null);
+    upgrading.set(song.id, p);
+    void p.finally(() => upgrading.delete(song.id));
+  }
+  return p;
+}
+
+function analyzeInWorker(buffer: AudioBuffer, id: string): Promise<ChartSet> {
+  const n = buffer.length;
+  const mono = new Float32Array(n);
+  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+    const d = buffer.getChannelData(ch);
+    for (let i = 0; i < n; i++) mono[i] += d[i] / buffer.numberOfChannels;
+  }
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('../analysis/worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === 'done') {
+        worker.terminate();
+        resolve(m.charts as ChartSet);
+      } else if (m.type === 'error') {
+        worker.terminate();
+        reject(new Error(m.message));
+      }
+    };
+    worker.onerror = () => {
+      worker.terminate();
+      reject(new Error('A análise falhou neste aparelho.'));
+    };
+    worker.postMessage({ pcm: mono, sampleRate: buffer.sampleRate, id }, [mono.buffer]);
   });
 }
 

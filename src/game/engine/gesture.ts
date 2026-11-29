@@ -98,7 +98,7 @@ export class FlickRecognizer {
     const dx = x - tr.ax;
     const dy = y - tr.ay;
     const dist = Math.hypot(dx, dy);
-    if (dist >= this.opts.minDistance * 0.7 && t - (tr.motionT ?? t) < 180 && t - tr.firedAt >= this.opts.cooldownMs) {
+    if (dist >= this.opts.minDistance * 0.6 && t - (tr.motionT ?? t) < 220 && t - tr.firedAt >= this.opts.cooldownMs) {
       return { angle: angleOf(dx, dy), t: tr.motionT ?? t };
     }
     return null;
