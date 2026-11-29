@@ -28,8 +28,8 @@ const ALL8: SwipeDir[] = [...CARD, 'upLeft', 'upRight', 'downLeft', 'downRight']
 
 const PARAMS: Record<Difficulty, P> = {
   normal: { minGapS: 0.42, laneGapS: 0.6, threshold: 0.32, holdMinS: 0.55, holdRate: 1, swipeRate: 0.07, doubleRate: 0, curveRate: 0, endFlickRate: 0, dirs: ['up', 'down'] },
-  hard: { minGapS: 0.28, laneGapS: 0.36, threshold: 0.2, holdMinS: 0.5, holdRate: 0.9, swipeRate: 0.12, doubleRate: 0.08, curveRate: 0.2, endFlickRate: 0.25, dirs: CARD },
-  extreme: { minGapS: 0.2, laneGapS: 0.24, threshold: 0.12, holdMinS: 0.42, holdRate: 0.85, swipeRate: 0.16, doubleRate: 0.15, curveRate: 0.4, endFlickRate: 0.4, dirs: ALL8 },
+  hard: { minGapS: 0.21, laneGapS: 0.3, threshold: 0.2, holdMinS: 0.5, holdRate: 0.9, swipeRate: 0.12, doubleRate: 0.08, curveRate: 0.2, endFlickRate: 0.25, dirs: CARD },
+  extreme: { minGapS: 0.12, laneGapS: 0.16, threshold: 0.12, holdMinS: 0.42, holdRate: 0.85, swipeRate: 0.16, doubleRate: 0.15, curveRate: 0.4, endFlickRate: 0.4, dirs: ALL8 },
 };
 
 /** Gerador pseudoaleatório determinístico (o mesmo áudio sempre gera o mesmo chart). */
@@ -240,7 +240,8 @@ function occupied(n: RawNote): number[] {
 
 function repair(notes: RawNote[], spb: number): RawNote[] {
   const out: RawNote[] = [];
-  const gap = Math.min(0.09, spb * 0.2) / spb;
+  // na mesma pista, duas notas precisam de ~170 ms entre elas (vídeos de referência): sem notas empilhadas
+  const gap = Math.max(0.17, Math.min(0.09, spb * 0.2)) / spb;
   for (const n of notes) {
     let ok = out.every((x) => {
       const xe = x.e ?? x.b;
