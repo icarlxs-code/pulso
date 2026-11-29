@@ -10,8 +10,8 @@ import { buildAutoplay, feedAutoplay } from '../../src/game/engine/autoplay';
 
 const ROOT = join(__dirname, '..', '..');
 
-function decode(file: string): Float32Array {
-  const buf = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-ac', '1', '-ar', '44100', '-f', 'f32le', '-'], {
+function decode(file: string, sr = 44100): Float32Array {
+  const buf = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-ac', '1', '-ar', String(sr), '-f', 'f32le', '-'], {
     maxBuffer: 1 << 28,
   });
   return new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4);
@@ -72,4 +72,16 @@ describe.skipIf(!ffmpeg)('analisador de música (gabarito: faixas originais)', (
       }
     }, 120_000);
   }
+
+  // celulares e navegadores decodificam a 48 kHz; placas de som podem usar 96 kHz
+  it('mesmo resultado em 22,05 / 32 / 48 / 96 kHz', () => {
+    for (const sr of [22050, 32000, 48000, 96000]) {
+      const a = analyze(decode(join(ROOT, 'public', 'songs', 'brasa', 'audio.mp3'), sr), sr);
+      expect(Math.abs(a.bpm - 140)).toBeLessThan(0.05);
+      expect(a.tempo.changes.length).toBe(0);
+      const spb = 60 / 140;
+      const ph = (((a.offset - 0.25) / spb) % 1 + 1) % 1;
+      expect(Math.min(ph, 1 - ph) * spb * 1000).toBeLessThan(3);
+    }
+  }, 120_000);
 });

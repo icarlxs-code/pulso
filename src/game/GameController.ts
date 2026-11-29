@@ -6,6 +6,7 @@ import { buildAutoplay, feedAutoplay, type ScheduledInput } from './engine/autop
 import { GameSession, type GameEvent } from './engine/session';
 import type { AttemptStats, Chart, Difficulty, NoteKind } from './engine/types';
 import { InputController } from './input/InputController';
+import { RenderClock } from './clock';
 import { Playfield, stageName } from './render/Playfield';
 
 export type GamePhase = 'loading' | 'ready' | 'countdown' | 'playing' | 'paused' | 'finishing' | 'finished' | 'error';
@@ -15,6 +16,8 @@ export interface GameSettings {
   sfxVolume: number;
   uiVolume: number;
   offsetMs: number;
+  /** Compensação da tela (ms): positivo desenha as notas adiantadas para cobrir o atraso do display. */
+  visualOffsetMs?: number;
   speed: number;
   haptics: boolean;
   reduceMotion: boolean;
@@ -63,10 +66,10 @@ export class GameController {
   private hinted = new Set<string>();
   private abort = new AbortController();
   private lastSongT = 0;
-  // relógio suavizado para o desenho: o relógio de áudio anda em degraus de ~10 ms
-  private smoothT = 0;
-  private smoothPerf = 0;
-  private smoothOk = false;
+  // relógio suavizado só para o desenho (o julgamento usa o carimbo do toque no tempo do áudio)
+  private clock = new RenderClock();
+  /** Registro por nota da última partida (para a auditoria): instante esperado, real e diferença. */
+  readonly hitLog: { id: string; expected: number; actual: number; deltaMs: number; judgment: string; part: string }[] = [];
   // resolução adaptativa: mede o intervalo entre quadros e baixa a densidade se não sustentar 60 fps
   private frameAvg = 16.7;
   private lastFrame = 0;
@@ -187,7 +190,9 @@ export class GameController {
     this.input.setTarget(this.session);
     this.input.setEnabled(!this.setup.autoplay);
     this.audio.onEnded(() => this.onAudioEnded());
-    this.smoothOk = false;
+    this.clock.reset();
+    this.hitLog.length = 0;
+    this.audio.onInterrupt(() => this.pause());
     this.audio.play(0);
     this.setPhase('playing');
   }
@@ -223,10 +228,11 @@ export class GameController {
       this.cb.onCountdown?.(0);
       this.audio.playSfx('go', 'ui');
       void this.audio.ensure().then(() => {
-        const t = this.audio.songTime();
-        this.smoothOk = false;
-        this.audio.play(t);
-        this.session?.resume(t);
+        // retoma do ponto exato do áudio (sem somar a calibração de novo)
+        const pos = this.audio.pause();
+        this.clock.reset();
+        this.audio.play(pos);
+        this.session?.resume(this.audio.songTime());
         this.input.setEnabled(!this.setup.autoplay);
         this.setPhase('playing');
       });
@@ -255,21 +261,6 @@ export class GameController {
     if (this.session && !this.session.completed) this.session.update(this.session.endTime + 10);
   }
 
-  /** Suaviza o tempo musical: avança pelo relógio de tela e corrige devagar em direção ao áudio. */
-  private smoothClock(raw: number): number {
-    const perf = performance.now();
-    if (!this.smoothOk) {
-      this.smoothOk = true;
-      this.smoothT = raw;
-    } else {
-      const pred = this.smoothT + (perf - this.smoothPerf) / 1000;
-      const err = raw - pred;
-      this.smoothT = Math.abs(err) > 0.05 ? raw : pred + err * 0.1;
-    }
-    this.smoothPerf = perf;
-    return this.smoothT;
-  }
-
   private adaptResolution(frameMs: number): void {
     this.frameAvg = this.frameAvg * 0.95 + Math.min(100, frameMs) * 0.05;
     if (this.phase !== 'playing') return;
@@ -296,10 +287,12 @@ export class GameController {
     const s = this.session;
     let t = 0;
     if (s && (this.phase === 'playing' || this.phase === 'finishing')) {
-      t = this.audio.isPlaying ? this.smoothClock(this.audio.songTime()) : s.endTime + 1;
-      this.lastSongT = t;
-      if (this.setup.autoplay && this.phase === 'playing') this.autoIdx = feedAutoplay(s, this.autoInputs, this.autoIdx, t);
-      else s.update(t);
+      // tempo do áudio (cru) para o julgamento; tempo suavizado só para o desenho
+      const raw = this.audio.isPlaying ? this.audio.songTime() : s.endTime + 1;
+      t = this.audio.isPlaying ? this.clock.tick(raw, performance.now()) : raw;
+      this.lastSongT = raw;
+      if (this.setup.autoplay && this.phase === 'playing') this.autoIdx = feedAutoplay(s, this.autoInputs, this.autoIdx, raw);
+      else s.update(raw);
       const ev = s.drainEvents();
       if (ev.length) this.handleEvents(ev, now);
       if (this.setup.tutorial) this.tutorialHints(t);
@@ -324,12 +317,19 @@ export class GameController {
         : this.phase === 'paused' || this.phase === 'countdown'
           ? 'paused'
           : 'playing';
-    this.renderer.draw(t, now, s, mode, hud, this.audio.bands(this.bands));
+    const drawT = t + (this.setup.settings.visualOffsetMs ?? 0) / 1000;
+    this.renderer.draw(drawT, now, s, mode, hud, this.audio.bands(this.bands));
   };
 
   private handleEvents(events: GameEvent[], now: number): void {
     this.renderer.feedback(events, now);
     for (const e of events) {
+      if (e.type === 'judge') {
+        this.hitLog.push({
+          id: e.note.id, part: e.part, judgment: e.judgment, deltaMs: e.deltaMs,
+          expected: e.t - e.deltaMs / 1000, actual: e.t,
+        });
+      }
       if (e.type === 'stage' && !e.final) this.audio.playSfx('stage', 'sfx');
       if (e.type === 'judge' && e.judgment !== 'miss' && e.note.kind === 'stage' && this.setup.settings.haptics) {
         navigator.vibrate?.(22);
@@ -384,6 +384,8 @@ export class GameController {
       laneWidth: () => this.renderer.laneWidth,
       stats: () => this.session?.stats() ?? null,
       phase: () => this.phase,
+      hitLog: () => this.hitLog,
+      clockError: () => this.clock.lastError,
     };
   }
 
@@ -429,6 +431,11 @@ export class GameController {
     window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('pagehide', this.onBlur);
     this.audio.onEnded(null);
+    this.audio.onInterrupt(null);
+    lastRun = this.chart ? { songId: this.setup.song.id, difficulty: this.setup.difficulty, chart: this.chart, hits: [...this.hitLog] } : lastRun;
     this.audio.stop();
   }
 }
+
+/** Última partida jogada nesta sessão do app (lida pela ferramenta de auditoria). */
+export let lastRun: { songId: string; difficulty: Difficulty; chart: Chart; hits: GameController['hitLog'] } | null = null;

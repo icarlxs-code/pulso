@@ -1842,6 +1842,55 @@ input[type='range']::-moz-range-thumb {
   background: rgba(168, 85, 247, 0.12);
 }
 
+.calib__pad.is-flash {
+  background: var(--c-text);
+  color: var(--c-bg);
+}
+
+.calib__results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  text-align: left;
+}
+
+.calib__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border-radius: var(--r-lg);
+  background: var(--c-surface);
+}
+
+.calib__num {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: var(--fs-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.calib__num small {
+  font-size: var(--fs-xs);
+  color: var(--c-text-2);
+}
+
+.calib__num small.is-warn {
+  color: var(--c-warning);
+}
+
+.calib__actions {
+  display: flex;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+}
+
+.calib__actions > * {
+  flex: 1 1 140px;
+}
+
 .calib__value {
   font-size: var(--fs-display);
   font-weight: var(--fw-light);
@@ -1955,4 +2004,148 @@ input[type='range']::-moz-range-thumb {
   display: flex;
   flex-direction: column;
   gap: var(--s-2);
+}
+
+/* ------------------------------------------------------------------ auditoria de sincronia */
+.audit {
+  gap: var(--s-3);
+}
+
+.audit__controls,
+.audit__transport {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  align-items: flex-end;
+}
+
+.audit__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  color: var(--c-text-2);
+  flex: 1 1 160px;
+}
+
+.audit__field select {
+  background: var(--c-surface);
+  color: var(--c-text);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md, 10px);
+  padding: 10px;
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.audit__view {
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--c-line);
+}
+
+.audit__canvas {
+  display: block;
+  width: 100%;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+
+.audit__transport .btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.audit__seg {
+  display: inline-flex;
+  border: 1px solid var(--c-line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.audit__seg button {
+  background: transparent;
+  color: var(--c-text-2);
+  border: 0;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: var(--fs-sm);
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.audit__seg button.is-on {
+  background: var(--c-brand);
+  color: var(--c-text);
+}
+
+.audit__seg button:focus-visible {
+  outline: 2px solid var(--c-text);
+  outline-offset: -2px;
+}
+
+.audit__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+  min-height: 40px;
+}
+
+.audit__panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--s-2);
+}
+
+.audit__panel {
+  background: var(--c-surface);
+  border-radius: var(--r-lg);
+  padding: var(--s-3);
+}
+
+.audit__panel h2 {
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+  margin: 0 0 var(--s-2);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.audit__panel dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.audit__pair {
+  display: contents;
+}
+
+.audit__panel dt {
+  color: var(--c-text-2);
+}
+
+.audit__panel dd {
+  margin: 0;
+  color: var(--c-text);
+}
+
+.audit__dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+
+.audit__help {
+  font-size: var(--fs-xs);
 }

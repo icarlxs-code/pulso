@@ -11,6 +11,10 @@ export interface Settings {
   uiVolume: number;
   /** Calibração de latência (ms). Positivo = o jogador toca depois do som. */
   offsetMs: number;
+  /** Compensação da imagem (ms): atraso da tela + toque medido no teste visual. */
+  visualOffsetMs: number;
+  /** Medições de calibração por saída de áudio (alto-falante, fone com fio, Bluetooth…). */
+  calibrations: Record<string, CalibrationRecord>;
   speed: number;
   haptics: boolean;
   reduceMotion: boolean;
@@ -25,6 +29,8 @@ export const DEFAULT_SETTINGS: Settings = {
   sfxVolume: 0.7,
   uiVolume: 0.6,
   offsetMs: 0,
+  visualOffsetMs: 0,
+  calibrations: {},
   speed: 1,
   haptics: true,
   reduceMotion: false,
@@ -32,6 +38,28 @@ export const DEFAULT_SETTINGS: Settings = {
   showDeltas: false,
   unlockAll: false,
 };
+
+/**
+ * Uma calibração registrada, com cada parte separada (nada de compensação arbitrária).
+ * - outputLatencyMs/baseLatencyMs: o que o navegador informa do aparelho (já descontado pelo relógio
+ *   getOutputTimestamp; guardado para diagnóstico).
+ * - audioTapMs: mediana de (toque − som que saiu) no teste do metrônomo = latência de toque + resíduo de
+ *   saída que o aparelho não informou (típico em Bluetooth).
+ * - visualTapMs: mediana de (toque − quadro em que o flash foi desenhado) = latência de tela + toque.
+ * - spreadMs: dispersão (desvio absoluto mediano) dos toques; alta = medição pouco confiável.
+ */
+export interface CalibrationRecord {
+  key: string;
+  label: string;
+  at: number;
+  outputLatencyMs: number;
+  baseLatencyMs: number;
+  audioTapMs: number | null;
+  audioSpreadMs: number | null;
+  visualTapMs: number | null;
+  visualSpreadMs: number | null;
+  samples: number;
+}
 
 export interface Profile {
   id: string;

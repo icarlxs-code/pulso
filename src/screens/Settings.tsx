@@ -57,14 +57,31 @@ export function SettingsScreen() {
           </span>
           <Icon name="next" />
         </button>
+        <button type="button" className="row-link" onClick={() => navigate({ name: 'audit' })}>
+          <span>
+            Auditoria de sincronia
+            <br />
+            <small className="prose">Onda, espectro, batidas, eventos e notas de cada música, com reprodução lenta</small>
+          </span>
+          <Icon name="next" />
+        </button>
         <Slider
-          label="Ajuste manual"
+          label="Ajuste do som (julgamento)"
           value={s.offsetMs}
           min={-250}
           max={250}
           step={1}
           format={(v) => `${v > 0 ? '+' : ''}${v} ms`}
           onChange={(v) => void updateSettings({ offsetMs: Math.round(v) })}
+        />
+        <Slider
+          label="Ajuste da imagem (notas na linha)"
+          value={s.visualOffsetMs ?? 0}
+          min={-150}
+          max={150}
+          step={1}
+          format={(v) => `${v > 0 ? '+' : ''}${v} ms`}
+          onChange={(v) => void updateSettings({ visualOffsetMs: Math.round(v) })}
         />
       </div>
 

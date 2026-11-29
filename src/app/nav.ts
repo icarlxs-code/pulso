@@ -23,7 +23,8 @@ export type Route =
   | { name: 'settings' }
   | { name: 'calibration' }
   | { name: 'about' }
-  | { name: 'upload' };
+  | { name: 'upload' }
+  | { name: 'audit' };
 
 interface NavState {
   stack: Route[];

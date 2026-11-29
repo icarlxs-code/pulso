@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { back, navigate, onBack } from '../app/nav';
-import { audio, getState, recordAbandon, recordResult, useApp } from '../app/store';
+import { audio, getState, recordAbandon, recordResult, syncCalibrationForRoute, useApp } from '../app/store';
 import { GameController, type FinishInfo, type GamePhase } from '../game/GameController';
 import { DIFFICULTY_RULES } from '../game/engine/rules';
 import type { Difficulty, NoteKind } from '../game/engine/types';
@@ -65,6 +65,7 @@ export function Game({
 
   useEffect(() => {
     if (!song || !canvasRef.current) return;
+    syncCalibrationForRoute();
     const s = getState().settings;
     const ctrl = new GameController(
       canvasRef.current,
@@ -79,6 +80,7 @@ export function Game({
           sfxVolume: s.sfxVolume,
           uiVolume: s.uiVolume,
           offsetMs: s.offsetMs,
+          visualOffsetMs: s.visualOffsetMs ?? 0,
           speed: s.speed,
           haptics: s.haptics,
           reduceMotion: s.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches,

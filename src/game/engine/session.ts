@@ -327,6 +327,9 @@ export class GameSession {
   pointerUp(id: number, t: number, laneX: number): void {
     const p = this.pointers.get(id);
     if (!p) return;
+    // processa o tempo até o instante exato do toque antes de julgar a soltura: o resultado não depende
+    // de quando o próximo quadro chega (soltar depois do fim do hold = segurou até o fim)
+    this.update(t);
     p.laneX = laneX;
     this.pointers.delete(id);
     if (p.hold >= 0) {
@@ -516,7 +519,7 @@ export class GameSession {
         continue;
       }
       if (!note.endDir && t >= note.end && bound) {
-        this.finishHold(hi, t, 'perfectPlus', 0);
+        this.finishHold(hi, Math.min(t, note.end), 'perfectPlus', 0);
       } else if (note.endDir && (t - note.end) * 1000 > this.windows.flick.good) {
         this.finishHold(hi, t, 'miss', 0);
       }

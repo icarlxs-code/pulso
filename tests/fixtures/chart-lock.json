@@ -1,0 +1,50 @@
+{
+  "brasa/normal": {
+    "version": "1.0.0",
+    "hash": "7594b4caea33d979"
+  },
+  "brasa/hard": {
+    "version": "1.0.0",
+    "hash": "28f0e6e4e3d57148"
+  },
+  "brasa/extreme": {
+    "version": "1.0.0",
+    "hash": "94aa39c8feceebe8"
+  },
+  "mare-alta/normal": {
+    "version": "1.0.0",
+    "hash": "a6a0c51600173017"
+  },
+  "mare-alta/hard": {
+    "version": "1.0.0",
+    "hash": "c6ff9e5fc7f6085e"
+  },
+  "mare-alta/extreme": {
+    "version": "1.0.0",
+    "hash": "de83d439849f9b84"
+  },
+  "neon-carioca/normal": {
+    "version": "1.0.0",
+    "hash": "4cfb6cdb1e12f249"
+  },
+  "neon-carioca/hard": {
+    "version": "1.0.0",
+    "hash": "17b5cfaabed0b3a5"
+  },
+  "neon-carioca/extreme": {
+    "version": "1.0.0",
+    "hash": "18224925c25b9c3a"
+  },
+  "primeiro-pulso/normal": {
+    "version": "1.0.0",
+    "hash": "2d3ccc12b61b63d6"
+  },
+  "primeiro-pulso/hard": {
+    "version": "1.0.0",
+    "hash": "3a6e238ec46534c7"
+  },
+  "primeiro-pulso/extreme": {
+    "version": "1.0.0",
+    "hash": "a5f4127fb5b4a83e"
+  }
+}

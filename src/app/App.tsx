@@ -13,6 +13,7 @@ import { Calibration } from '../screens/Calibration';
 import { About } from '../screens/About';
 import { SongScreen } from '../screens/SongScreen';
 import { Upload } from '../screens/Upload';
+import { Audit } from '../screens/Audit';
 
 function render(route: Route) {
   switch (route.name) {
@@ -40,6 +41,8 @@ function render(route: Route) {
       return <About />;
     case 'upload':
       return <Upload />;
+    case 'audit':
+      return <Audit />;
   }
 }
 

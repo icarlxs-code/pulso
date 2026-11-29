@@ -77,3 +77,7 @@ chimbal; os tempos vêm do próprio renderizador e são exatos por construção.
    (`firstSound` no meta) ou sem correção automática (shift 0).
 2. Escrever ou gerar os charts no formato acima (um editor visual é o próximo passo recomendado).
 3. Preencher `meta.json`/`catalog.json` com licença, status e créditos. **Só publicar com licença válida.**
+
+## Motor de sincronização
+
+Auditoria, medições, calibração e versionamento do analisador: [sync-engine.md](sync-engine.md).

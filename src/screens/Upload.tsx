@@ -198,9 +198,9 @@ export function Upload() {
         cover: 'cover',
         audio: { file: file.name, codec: file.type || 'audio', bitrateKbps: 0, sampleRate: buf.sampleRate, channels: buf.numberOfChannels, bytes: file.size },
         charts: {
-          normal: { file: '', notes: counts.normal, version: '1.0.0' },
-          hard: { file: '', notes: counts.hard, version: '1.0.0' },
-          extreme: { file: '', notes: counts.extreme, version: '1.0.0' },
+          normal: { file: '', notes: counts.normal, version: done.charts.normal.version },
+          hard: { file: '', notes: counts.hard, version: done.charts.hard.version },
+          extreme: { file: '', notes: counts.extreme, version: done.charts.extreme.version },
         },
         license: { status: 'uso pessoal', type: 'Arquivo do próprio jogador', notes: 'Fica só neste aparelho.' },
         credits: 'Arquivo do jogador',

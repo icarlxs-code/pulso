@@ -39,6 +39,22 @@ export class AudioEngine {
   /** Calibração do jogador (ms). Positivo = jogador toca depois do som. */
   userOffsetMs = 0;
   private endedHandler: (() => void) | null = null;
+  private interruptHandler: (() => void) | null = null;
+
+  /** Latências que o próprio aparelho informa (ms), para registro e diagnóstico. */
+  latencyReport(): { outputMs: number; baseMs: number; sampleRate: number } {
+    const c = this.ctx;
+    return {
+      outputMs: c ? (c.outputLatency || 0) * 1000 : 0,
+      baseMs: c ? (c.baseLatency || 0) * 1000 : 0,
+      sampleRate: c ? c.sampleRate : 0,
+    };
+  }
+
+  /** Chamado quando o sistema suspende o áudio sozinho (ligação, outro app, fone desconectado). */
+  onInterrupt(fn: (() => void) | null): void {
+    this.interruptHandler = fn;
+  }
 
   get context(): AudioContext | null {
     return this.ctx;
@@ -72,6 +88,9 @@ export class AudioEngine {
       this.master.connect(this.ctx.destination);
       this.applyVolumes();
       this.buildSfx();
+      this.ctx.addEventListener('statechange', () => {
+        if (this.ctx && this.ctx.state !== 'running' && this.playing) this.interruptHandler?.();
+      });
     }
     if (this.ctx.state !== 'running') {
       try {
@@ -153,8 +172,16 @@ export class AudioEngine {
     this.playing = true;
   }
 
+  /** Posição real do áudio (s) que está soando, sem a calibração do jogador. */
+  audioPosition(perfNow?: number): number {
+    if (!this.playing) return this.pausedAt;
+    // antes do som começar a sair (início agendado), a música ainda está parada na posição de partida
+    return Math.max(this.startSong, this.outputCtxTime(perfNow) - this.startCtx + this.startSong);
+  }
+
+  /** Pausa e devolve a posição do áudio (sem calibração), para retomar exatamente do mesmo ponto. */
   pause(): number {
-    const t = this.songTime();
+    const t = this.audioPosition();
     this.pausedAt = t;
     this.playing = false;
     this.stopSource();
@@ -163,6 +190,7 @@ export class AudioEngine {
 
   stop(): void {
     this.playing = false;
+    this.pausedAt = 0;
     this.stopSource();
   }
 
@@ -196,8 +224,7 @@ export class AudioEngine {
 
   /** Tempo musical (s) que o jogador está ouvindo, já com a calibração aplicada. */
   songTime(perfNow?: number): number {
-    if (!this.playing) return this.pausedAt;
-    return this.outputCtxTime(perfNow) - this.startCtx + this.startSong - this.userOffsetMs / 1000;
+    return this.audioPosition(perfNow) - this.userOffsetMs / 1000;
   }
 
   /** Converte o carimbo de tempo de um evento de entrada (event.timeStamp) em tempo musical. */

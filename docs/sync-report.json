@@ -1,0 +1,282 @@
+{
+  "constante": {
+    "kindAccuracy": 0.963,
+    "ms": 309,
+    "bpmTrue": 120,
+    "bpmDetected": 120,
+    "tempoChanges": 0,
+    "onsets": {
+      "recall": 1,
+      "precision": 1,
+      "meanAbsMs": 0.6,
+      "medianMs": -0.4,
+      "p95AbsMs": 1.3,
+      "driftMsPerMin": 0
+    },
+    "beats": {
+      "recall": 1,
+      "precision": 1,
+      "meanAbsMs": 0.7,
+      "p95AbsMs": 0.7
+    },
+    "notes": {
+      "count": 102,
+      "onOnset": 1,
+      "onTruth": 1,
+      "meanAbsMs": 0.6,
+      "p95AbsMs": 1.3
+    }
+  },
+  "acelerando": {
+    "kindAccuracy": 0.949,
+    "ms": 310,
+    "bpmTrue": 96,
+    "bpmDetected": 96.1,
+    "tempoChanges": 61,
+    "onsets": {
+      "recall": 1,
+      "precision": 1,
+      "meanAbsMs": 0.7,
+      "medianMs": -0.6,
+      "p95AbsMs": 1.5,
+      "driftMsPerMin": 0
+    },
+    "beats": {
+      "recall": 1,
+      "precision": 1,
+      "meanAbsMs": 0.7,
+      "p95AbsMs": 1.7
+    },
+    "notes": {
+      "count": 112,
+      "onOnset": 1,
+      "onTruth": 1,
+      "meanAbsMs": 0.7,
+      "p95AbsMs": 1.5
+    }
+  },
+  "mudanca": {
+    "kindAccuracy": 0.969,
+    "ms": 323,
+    "bpmTrue": 100,
+    "bpmDetected": 99.94,
+    "tempoChanges": 67,
+    "onsets": {
+      "recall": 1,
+      "precision": 1,
+      "meanAbsMs": 0.7,
+      "medianMs": -0.6,
+      "p95AbsMs": 1.5,
+      "driftMsPerMin": 0.2
+    },
+    "beats": {
+      "recall": 1,
+      "precision": 1,
+      "meanAbsMs": 1.4,
+      "p95AbsMs": 1.4
+    },
+    "notes": {
+      "count": 121,
+      "onOnset": 1,
+      "onTruth": 1,
+      "meanAbsMs": 0.7,
+      "p95AbsMs": 1.4
+    }
+  },
+  "pausas": {
+    "kindAccuracy": 0.87,
+    "ms": 295,
+    "bpmTrue": 110,
+    "bpmDetected": 110,
+    "tempoChanges": 0,
+    "onsets": {
+      "recall": 0.979,
+      "precision": 1,
+      "meanAbsMs": 0.7,
+      "medianMs": -0.6,
+      "p95AbsMs": 1.5,
+      "driftMsPerMin": 0.4
+    },
+    "beats": {
+      "recall": 1,
+      "precision": 1,
+      "meanAbsMs": 0.7,
+      "p95AbsMs": 1.1
+    },
+    "notes": {
+      "count": 86,
+      "onOnset": 1,
+      "onTruth": 1,
+      "meanAbsMs": 0.7,
+      "p95AbsMs": 1.5
+    }
+  },
+  "sincope": {
+    "kindAccuracy": 0.976,
+    "ms": 319,
+    "bpmTrue": 100,
+    "bpmDetected": 100,
+    "tempoChanges": 0,
+    "onsets": {
+      "recall": 1,
+      "precision": 1,
+      "meanAbsMs": 0.7,
+      "medianMs": -0.6,
+      "p95AbsMs": 1.3,
+      "driftMsPerMin": -0.1
+    },
+    "beats": {
+      "recall": 0,
+      "precision": 0,
+      "meanAbsMs": 0,
+      "p95AbsMs": 0
+    },
+    "notes": {
+      "count": 104,
+      "onOnset": 1,
+      "onTruth": 1,
+      "meanAbsMs": 0.7,
+      "p95AbsMs": 1.3
+    }
+  },
+  "bateria": {
+    "kindAccuracy": 0.974,
+    "ms": 340,
+    "bpmTrue": 128,
+    "bpmDetected": 128,
+    "tempoChanges": 0,
+    "onsets": {
+      "recall": 0.836,
+      "precision": 1,
+      "meanAbsMs": 0.6,
+      "medianMs": -0.3,
+      "p95AbsMs": 1.3,
+      "driftMsPerMin": -0.2
+    },
+    "beats": {
+      "recall": 1,
+      "precision": 1,
+      "meanAbsMs": 0.5,
+      "p95AbsMs": 0.5
+    },
+    "notes": {
+      "count": 106,
+      "onOnset": 1,
+      "onTruth": 1,
+      "meanAbsMs": 0.6,
+      "p95AbsMs": 1.2
+    }
+  },
+  "agudos": {
+    "kindAccuracy": 0.995,
+    "ms": 251,
+    "bpmTrue": 118,
+    "bpmDetected": 118,
+    "tempoChanges": 0,
+    "onsets": {
+      "recall": 0.91,
+      "precision": 1,
+      "meanAbsMs": 0.7,
+      "medianMs": -0.6,
+      "p95AbsMs": 1.4,
+      "driftMsPerMin": 0.3
+    },
+    "beats": {
+      "recall": 1,
+      "precision": 1,
+      "meanAbsMs": 0.6,
+      "p95AbsMs": 0.7
+    },
+    "notes": {
+      "count": 126,
+      "onOnset": 1,
+      "onTruth": 1,
+      "meanAbsMs": 0.7,
+      "p95AbsMs": 1.4
+    }
+  },
+  "graves": {
+    "kindAccuracy": 1,
+    "ms": 269,
+    "bpmTrue": 90,
+    "bpmDetected": 90,
+    "tempoChanges": 0,
+    "onsets": {
+      "recall": 1,
+      "precision": 0.904,
+      "meanAbsMs": 1.3,
+      "medianMs": -0.2,
+      "p95AbsMs": 9.4,
+      "driftMsPerMin": 0.6
+    },
+    "beats": {
+      "recall": 1,
+      "precision": 1,
+      "meanAbsMs": 0.4,
+      "p95AbsMs": 0.6
+    },
+    "notes": {
+      "count": 71,
+      "onOnset": 1,
+      "onTruth": 0.938,
+      "meanAbsMs": 1.2,
+      "p95AbsMs": 9.2
+    }
+  },
+  "rapidos": {
+    "kindAccuracy": 1,
+    "ms": 238,
+    "bpmTrue": 170,
+    "bpmDetected": 170,
+    "tempoChanges": 0,
+    "onsets": {
+      "recall": 0.951,
+      "precision": 1,
+      "meanAbsMs": 0.6,
+      "medianMs": 0.1,
+      "p95AbsMs": 1.2,
+      "driftMsPerMin": -0.6
+    },
+    "beats": {
+      "recall": 1,
+      "precision": 1,
+      "meanAbsMs": 0.4,
+      "p95AbsMs": 0.5
+    },
+    "notes": {
+      "count": 115,
+      "onOnset": 1,
+      "onTruth": 1,
+      "meanAbsMs": 0.5,
+      "p95AbsMs": 1.2
+    }
+  },
+  "melodia": {
+    "kindAccuracy": 0.878,
+    "ms": 269,
+    "bpmTrue": 84,
+    "bpmDetected": 84,
+    "tempoChanges": 0,
+    "onsets": {
+      "recall": 1,
+      "precision": 0.932,
+      "meanAbsMs": 0.9,
+      "medianMs": -0.8,
+      "p95AbsMs": 1.5,
+      "driftMsPerMin": 0.2
+    },
+    "beats": {
+      "recall": 1,
+      "precision": 1,
+      "meanAbsMs": 0.6,
+      "p95AbsMs": 0.6
+    },
+    "notes": {
+      "count": 34,
+      "onOnset": 1,
+      "onTruth": 0.97,
+      "meanAbsMs": 0.9,
+      "p95AbsMs": 1.9
+    }
+  }
+}

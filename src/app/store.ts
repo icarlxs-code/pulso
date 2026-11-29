@@ -140,6 +140,31 @@ export async function updateSettings(patch: Partial<Settings>): Promise<void> {
   await storage.set('settings', settings);
 }
 
+/**
+ * Assinatura da saída de áudio atual. O navegador não diz o nome do fone, mas a taxa de amostragem e a
+ * latência informada mudam entre alto-falante, fone com fio e Bluetooth; cada assinatura guarda a sua
+ * calibração.
+ */
+export function audioRouteKey(): { key: string; label: string } {
+  const r = audio.latencyReport();
+  const bucket = Math.round((r.outputMs + r.baseMs) / 20) * 20;
+  const label = bucket >= 120 ? 'Saída com atraso alto (provável Bluetooth)' : 'Saída de baixa latência (alto-falante ou fone com fio)';
+  return { key: `${r.sampleRate}|${bucket}`, label };
+}
+
+/** Ao começar uma partida: se esta saída já foi calibrada, usa a calibração dela. */
+export function syncCalibrationForRoute(): void {
+  if (!audio.context) return;
+  const { key } = audioRouteKey();
+  const rec = state.settings.calibrations?.[key];
+  if (!rec) return;
+  const offsetMs = rec.audioTapMs ?? state.settings.offsetMs;
+  const visualOffsetMs = rec.visualTapMs ?? state.settings.visualOffsetMs;
+  if (offsetMs !== state.settings.offsetMs || visualOffsetMs !== state.settings.visualOffsetMs) {
+    void updateSettings({ offsetMs, visualOffsetMs });
+  }
+}
+
 export async function updateProfile(patch: Partial<Profile>): Promise<void> {
   const profile = { ...state.profile, ...patch };
   setState({ profile });

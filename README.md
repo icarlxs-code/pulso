@@ -44,6 +44,7 @@ npm run build        # dist/ estático (pode ir para qualquer hospedagem de arqu
 - `docs/gameplay-spec.md`: regras e valores do jogo, com a origem de cada um
 - `docs/architecture.md`: módulos e backend proposto
 - `docs/design-system.md`: tokens e como criar telas
+- `docs/sync-engine.md`: motor de sincronização (relógio do áudio, calibração, análise musical, medições, auditoria e versões)
 - `docs/audio-and-charts.md`: áudio, sincronia, formato e pipeline de charts
 - `docs/flows.md`: diagramas de fluxo
 - `docs/qa-report.md`: testes, medições, diferenças para a referência, limitações e próximos passos

@@ -2,6 +2,8 @@
 // ataque real; sons sustentados viram holds; acentos fortes viram swipes.
 import { parseChart, validateChart, type RawChart, type RawNote } from '../game/engine/chart';
 import type { Difficulty, SwipeDir } from '../game/engine/types';
+import { timeToBeat } from '../game/engine/timing';
+import { ANALYZER_VERSION } from './analyzer';
 import type { Analysis, Onset } from './analyzer';
 
 interface P {
@@ -36,7 +38,10 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string, seed =
   const P = PARAMS[d];
   const rnd = rng(seed * 31 + d.length);
   const spb = 60 / a.bpm;
-  const beatOf = (t: number) => (t - a.offset) / spb;
+  // posição em batidas pelo mapa de tempo detectado (com as mudanças de andamento); a conversão de volta
+  // para segundos é exata, então cada nota continua no instante real do ataque
+  const tempo = a.tempo ?? { offset: a.offset, bpm: a.bpm, beatsPerBar: 4, changes: [] };
+  const beatOf = (t: number) => timeToBeat(tempo, t);
   const start = Math.max(a.firstSound + 0.3, 1.8);
   const end = a.duration - 1.2;
   const stageTimes = [...a.sectionTimes.filter((t) => t > start + 6 && t < end - 6).slice(0, 4), end - 0.3];
@@ -52,11 +57,14 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string, seed =
     const e = energyAt(o.t);
     if (o.strength < P.threshold * (e < 0.35 ? 1.6 : 1)) continue;
     let prio = o.strength + e * 0.2;
-    if (a.steady) {
+    // eventos na batida ganham prioridade, mas contratempos e síncopes continuam (o BPM só orienta)
+    if (o.grid === 1) prio += 0.25;
+    else if (o.grid === 2) prio += 0.1;
+    else if (o.grid === undefined && a.steady) {
       const b = beatOf(o.t);
       if (Math.abs(b - Math.round(b)) * spb < 0.035) prio += 0.25;
-      else if (Math.abs(b * 2 - Math.round(b * 2)) * (spb / 2) < 0.03) prio += 0.1;
     }
+    prio += 0.1 * (o.confidence ?? 0.5);
     if (o.band === 'low' || o.band === 'mid') prio += 0.08;
     if (o.sustain >= P.holdMinS) prio += 0.15;
     cands.push({ o, prio });
@@ -146,15 +154,24 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string, seed =
     format: 1,
     song: songId,
     difficulty: d,
-    version: '1.0.0',
-    timing: { bpm: round3(a.bpm), offset: round5(a.offset), beatsPerBar: 4 },
+    version: `1.0.0+a${a.version ?? ANALYZER_VERSION}`,
+    timing: {
+      bpm: Math.round(tempo.bpm * 1e6) / 1e6,
+      offset: round5(tempo.offset),
+      beatsPerBar: 4,
+      ...(tempo.changes.length ? { changes: tempo.changes.map((c) => ({ beat: c.beat, bpm: Math.round(c.bpm * 1e6) / 1e6 })) } : {}),
+    },
     duration: round3(a.duration),
     notes: repair(notes.sort((p, q) => p.b - q.b || p.l - q.l), spb),
   };
   // garantia final: sem erros de jogabilidade
-  const chart = parseChart(raw);
-  const bad = new Set(validateChart(chart).filter((x) => x.level === 'error').map((x) => x.noteId));
-  if (bad.size) raw.notes = raw.notes.filter((_, i) => !bad.has(chart.notes[i]?.id) || raw.notes[i].k === 'stage');
+  for (let pass = 0; pass < 6; pass++) {
+    const chart = parseChart(raw);
+    const bad = new Set(validateChart(chart).filter((x) => x.level === 'error').map((x) => x.noteId));
+    if (!bad.size) break;
+    const sorted = [...raw.notes].sort((p, q) => p.b - q.b || p.l - q.l);
+    raw.notes = sorted.filter((n, i) => !bad.has(chart.notes[i]?.id) || n.k === 'stage');
+  }
   return raw;
 }
 
@@ -180,5 +197,6 @@ function repair(notes: RawNote[], spb: number): RawNote[] {
   return out;
 }
 
-const round3 = (v: number) => Math.round(v * 1000) / 1000;
-const round5 = (v: number) => Math.round(v * 100000) / 100000;
+// batidas com 6 casas: 1 µs a 60 BPM; nada de arredondar o instante do ataque
+const round3 = (v: number) => Math.round(v * 1e6) / 1e6;
+const round5 = (v: number) => Math.round(v * 1e7) / 1e7;
