@@ -73,7 +73,16 @@ interface PointerState {
   armed: number;
   /** O toque deste dedo já acertou uma nota (o arrasto que vem depois não pune direção errada). */
   used: boolean;
+  /** Pista em que o dedo está agora (inteira). */
+  lane: number;
+  /** O dedo terminou uma barra e continua na tela: a barra seguinte na mesma pista vale sem tirar o dedo. */
+  carryUntil: number;
+  /** Último arrasto deste dedo (s). */
+  lastFlickT: number;
 }
+
+/** Depois de terminar uma barra com o dedo na tela, por quanto tempo a próxima barra vale sem levantar (s). */
+const CARRY_S = 0.8;
 
 /** Distância máxima (em pistas) entre o dedo e o caminho do hold. */
 const HOLD_TOLERANCE = 1.0;
@@ -344,7 +353,10 @@ export class GameSession {
 
   pointerDown(id: number, t: number, laneX: number): void {
     if (this.failed) return;
-    const p: PointerState = { laneX, downX: laneX, downAt: t, hold: -1, armed: -1, used: false };
+    const p: PointerState = {
+      laneX, downX: laneX, downAt: t, hold: -1, armed: -1, used: false,
+      lane: this.laneOf(laneX), carryUntil: -1, lastFlickT: -1e9,
+    };
     this.pointers.set(id, p);
     // Retomada após pausa: dedo de volta sobre um hold suspenso.
     for (const hi of this.activeHolds) {
@@ -364,17 +376,23 @@ export class GameSession {
       this.events.push({ type: 'emptyTap', lane: this.laneOf(laneX), t });
       return;
     }
-    const note = this.chart.notes[i];
-    if (note.kind === 'swipe') {
+    if (this.chart.notes[i].kind === 'swipe') {
       p.armed = i;
       return;
     }
+    this.pressNote(id, p, i, t);
+  }
+
+  /** Julga o toque/cabeça de barra `i` pelo dedo `id` no instante t. */
+  private pressNote(id: number, p: PointerState, i: number, t: number): void {
+    const note = this.chart.notes[i];
     const deltaMs = (t - note.t) * 1000;
     const j = classify(deltaMs, this.windows.tap) ?? 'good';
     const st = this.states[i];
     st.judgment = j;
     st.hitAt = t;
     p.used = true;
+    p.carryUntil = -1;
     if (note.kind === 'hold') {
       st.status = 'holding';
       st.pointerId = id;
@@ -388,9 +406,35 @@ export class GameSession {
     }
   }
 
-  pointerMove(id: number, _t: number, laneX: number): void {
+  pointerMove(id: number, t: number, laneX: number): void {
     const p = this.pointers.get(id);
-    if (p) p.laneX = laneX;
+    if (!p) return;
+    p.laneX = laneX;
+    if (this.failed) return;
+    const lane = this.laneOf(laneX);
+    if (lane === p.lane) return;
+    p.lane = lane;
+    // o dedo deslizou para outra pista sem levantar (de uma barra para a seguinte, ou de um lado para o
+    // outro): a barra/tecla que chega agora na pista nova vale. Não durante um arrasto nem segurando barra.
+    if (p.hold >= 0 || p.armed >= 0 || t - p.lastFlickT < 0.2 || Math.abs(laneX - lane) > 0.4) return;
+    const i = this.findSlideTarget(lane, t);
+    if (i >= 0) this.pressNote(id, p, i, t);
+  }
+
+  /**
+   * Tecla que um dedo que desliza (ou continua encostado) pega na pista `lane` no instante t: barras com a
+   * janela do ÓTIMO, toques e fase só no PERFEITO (deslizar por cima de uma tecla quase no instante dela).
+   */
+  private findSlideTarget(lane: number, t: number): number {
+    const notes = this.chart.notes;
+    for (let i = this.scanFrom; i < notes.length; i++) {
+      const n = notes[i];
+      if (n.t - t > this.maxGoodS) break;
+      if (n.lane !== lane || n.kind === 'swipe' || this.states[i].status !== 'pending') continue;
+      const lim = (n.kind === 'hold' ? this.windows.tap.great : this.windows.tap.perfect) / 1000;
+      if (Math.abs(t - n.t) <= lim) return i;
+    }
+    return -1;
   }
 
   pointerUp(id: number, t: number, laneX: number): void {
@@ -436,9 +480,20 @@ export class GameSession {
           return;
         }
       }
-      return; // mexer o dedo durante um hold não conta como swipe solto
+      // perto do fim da barra, um arrasto para uma tecla de arrastar que chega agora: a barra termina ali
+      // (vale como soltar naquele instante) e o arrasto acerta a tecla. Ex.: segurar e já deslizar para baixo.
+      const forced = st.status === 'holding' && note.end - t <= Math.max(0.3, (note.end - note.t) * 0.25)
+        ? this.findNearestFlick(t, angle, true)
+        : -1;
+      // mexer o dedo durante a barra não conta como arrasto solto
+      if (forced < 0 || Math.abs(t - this.chart.notes[forced].t) * 1000 > this.windows.flick.great) return;
+      this.releaseHold(hi, t);
+      p.hold = -1;
+      this.hitSwipe(forced, t, p);
+      return;
     }
     const notes = this.chart.notes;
+    if (p) p.lastFlickT = t;
     let i = -1;
     let strict = false;
     // dedo que já acertou uma tecla: o arrasto dele só vale para uma tecla de arrastar bem no instante
@@ -479,21 +534,31 @@ export class GameSession {
     const deltaMs = (t - note.t) * 1000;
     const st = this.states[i];
     if (matchesDir(angle, note.dir)) {
-      const j = classify(deltaMs, this.windows.flick) ?? 'good';
-      st.status = 'hit';
-      st.judgment = j;
-      st.hitAt = t;
-      this.judge(note, 'note', j, deltaMs, t);
-      if (p) {
-        p.armed = -1;
-        p.used = true;
-      }
+      this.hitSwipe(i, t, p);
     } else if (strict && Math.abs(deltaMs) <= this.windows.flick.great) {
       st.status = 'missed';
       st.judgment = 'miss';
       st.hitAt = t;
       this.judge(note, 'note', 'miss', deltaMs, t);
       if (p) p.armed = -1;
+    }
+  }
+
+  /** Acerta a tecla de arrastar `i` (direção já conferida). */
+  private hitSwipe(i: number, t: number, p: PointerState | undefined): void {
+    const note = this.chart.notes[i];
+    const deltaMs = (t - note.t) * 1000;
+    const j = classify(deltaMs, this.windows.flick) ?? 'good';
+    const st = this.states[i];
+    st.status = 'hit';
+    st.judgment = j;
+    st.hitAt = t;
+    this.judge(note, 'note', j, deltaMs, t);
+    if (p) {
+      p.armed = -1;
+      p.used = true;
+      p.lastFlickT = t;
+      p.carryUntil = -1;
     }
   }
 
@@ -551,7 +616,13 @@ export class GameSession {
     st.endedAt = t;
     st.pointerId = -1;
     this.activeHolds = this.activeHolds.filter((x) => x !== hi);
-    for (const p of this.pointers.values()) if (p.hold === hi) p.hold = -1;
+    for (const p of this.pointers.values()) {
+      if (p.hold !== hi) continue;
+      p.hold = -1;
+      // o dedo continua na tela: a próxima barra na mesma pista vale sem levantar
+      p.carryUntil = t + CARRY_S;
+      p.lane = this.laneOf(p.laneX);
+    }
     this.judge(note, 'tail', j, j === 'miss' ? 0 : deltaMs, t);
     this.events.push({ type: 'holdEnd', note, ok: j !== 'miss', t });
   }
@@ -668,7 +739,21 @@ export class GameSession {
       }
     }
 
-    // 3. Fim da música.
+    // 3. Dedo que terminou uma barra e continua encostado: a barra seguinte na pista dele começa sozinha
+    //    quando chega (segurar uma barra e depois a outra, sem levantar o dedo).
+    for (const [id, p] of this.pointers) {
+      if (p.hold >= 0 || p.carryUntil < t) continue;
+      const lane = this.laneOf(p.laneX);
+      for (let i = this.scanFrom; i < notes.length; i++) {
+        const n = notes[i];
+        if (n.t > t) break;
+        if (n.kind !== 'hold' || n.lane !== lane || this.states[i].status !== 'pending') continue;
+        if ((t - n.t) * 1000 <= this.windows.tap.perfect) this.pressNote(id, p, i, t);
+        break;
+      }
+    }
+
+    // 4. Fim da música.
     if (!this.completed && this.scanFrom >= notes.length && this.activeHolds.length === 0 && t >= this.endTime) {
       this.completed = true;
       this.events.push({ type: 'complete', t });

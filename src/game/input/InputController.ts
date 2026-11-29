@@ -31,13 +31,38 @@ const FLICK_KEYS: Record<string, number> = {
   ArrowUp: 90, ArrowDown: 270, ArrowLeft: 180, ArrowRight: 0, KeyQ: 135, KeyE: 45, KeyZ: 225, KeyC: 315,
 };
 
+interface Finger {
+  x: number;
+  y: number;
+  /** A sessão já sabe deste dedo? (dedo encostado durante a pausa/contagem só entra quando o jogo volta) */
+  sent: boolean;
+}
+
+/** Ids dos toques nativos (TouchEvent) ficam numa faixa própria, separada dos ids de ponteiro. */
+const TOUCH_ID_BASE = 100_000;
+
+/**
+ * Entrada da partida, com qualquer número de dedos ao mesmo tempo.
+ *
+ * Dois caminhos para o toque:
+ *  - Eventos de toque nativos (TouchEvent) assim que o aparelho mostrar que os tem (o primeiro toque, o de
+ *    "toque para começar", já decide). É o caminho mais estável no iPhone com vários dedos: com
+ *    preventDefault no início e no movimento, o sistema nunca transforma dois dedos em pinça/rolagem e
+ *    nunca cancela um dedo porque outro encostou.
+ *  - Pointer Events (mouse, caneta e aparelhos sem TouchEvent).
+ * Cada dedo é independente: tocar, segurar e arrastar ao mesmo tempo com dedos diferentes.
+ * Um dedo que encostou com o jogo parado (pausa, contagem 3-2-1, depois do erro) é registrado e entra na
+ * partida no instante em que ela volta, então a barra segurada durante a contagem vale.
+ */
 export class InputController {
   private target: InputTarget | null = null;
   private rect: DOMRect | null = null;
   private recognizer = new FlickRecognizer();
-  private active = new Set<number>();
+  private fingers = new Map<number, Finger>();
   private keysHeld: number[] = [];
   private enabled = false;
+  /** O aparelho entrega TouchEvent: o toque vem por ele e os ponteiros do tipo toque são ignorados. */
+  private touchMode = false;
 
   constructor(
     private el: HTMLElement,
@@ -46,24 +71,43 @@ export class InputController {
 
   setTarget(t: InputTarget | null): void {
     this.target = t;
+    for (const f of this.fingers.values()) f.sent = false;
   }
 
   setEnabled(on: boolean): void {
+    if (on === this.enabled) return;
     this.enabled = on;
-    if (!on) this.cancelAll();
+    if (!on) {
+      // a sessão é suspensa pelo controlador; os dedos continuam sendo acompanhados
+      for (const f of this.fingers.values()) f.sent = false;
+      for (const id of this.keysHeld) this.opts.onRelease?.(id);
+      this.keysHeld = [];
+      return;
+    }
+    // jogo voltou: os dedos que já estão na tela entram agora
+    if (!this.target) return;
+    const t = this.opts.toSongTime(performance.now());
+    for (const [id, f] of this.fingers) {
+      if (f.sent) continue;
+      f.sent = true;
+      this.recognizer.down(id, f.x, f.y, performance.now());
+      this.target.pointerDown(id, t, this.opts.laneXAt(f.x, f.y));
+    }
   }
 
   attach(): void {
     const el = this.el;
-    el.addEventListener('pointerdown', this.onDown, { passive: false });
+    el.addEventListener('pointerdown', this.onPointerDown, { passive: false });
     // movimento e soltura valem para todos os dedos, em qualquer lugar da tela: sem captura por dedo
     // (a captura de um toque podia fazer o navegador "soltar" o outro, e a nota segurada era perdida)
-    window.addEventListener('pointermove', this.onMove, { passive: false });
-    window.addEventListener('pointerup', this.onUp);
-    window.addEventListener('pointercancel', this.onUp);
+    window.addEventListener('pointermove', this.onPointerMove, { passive: false });
+    window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerUp);
+    el.addEventListener('touchstart', this.onTouchStart, { passive: false });
+    el.addEventListener('touchmove', this.onTouchMove, { passive: false });
+    el.addEventListener('touchend', this.onTouchEnd, { passive: false });
+    el.addEventListener('touchcancel', this.onTouchEnd, { passive: false });
     el.addEventListener('contextmenu', prevent);
-    el.addEventListener('touchstart', prevent, { passive: false });
-    el.addEventListener('touchmove', prevent, { passive: false });
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('resize', this.invalidate);
@@ -71,13 +115,15 @@ export class InputController {
 
   detach(): void {
     const el = this.el;
-    el.removeEventListener('pointerdown', this.onDown);
-    window.removeEventListener('pointermove', this.onMove);
-    window.removeEventListener('pointerup', this.onUp);
-    window.removeEventListener('pointercancel', this.onUp);
+    el.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerUp);
+    el.removeEventListener('touchstart', this.onTouchStart);
+    el.removeEventListener('touchmove', this.onTouchMove);
+    el.removeEventListener('touchend', this.onTouchEnd);
+    el.removeEventListener('touchcancel', this.onTouchEnd);
     el.removeEventListener('contextmenu', prevent);
-    el.removeEventListener('touchstart', prevent);
-    el.removeEventListener('touchmove', prevent);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('resize', this.invalidate);
@@ -87,70 +133,137 @@ export class InputController {
     this.rect = null;
   };
 
-  /** Solta todos os dedos (pausa, troca de app). A sessão é avisada pelo controlador. */
+  /** Esquece todos os dedos (saída da partida). */
   cancelAll(): void {
-    for (const id of this.active) this.opts.onRelease?.(id);
+    for (const id of this.fingers.keys()) this.opts.onRelease?.(id);
     for (const id of this.keysHeld) this.opts.onRelease?.(id);
-    this.active.clear();
+    this.fingers.clear();
     this.keysHeld = [];
     this.recognizer.clear();
   }
 
-  private local(ev: PointerEvent): [number, number] {
-    if (!this.rect) this.rect = this.el.getBoundingClientRect();
-    return [ev.clientX - this.rect.left, ev.clientY - this.rect.top];
+  /** Dedos na tela agora (para testes e diagnóstico). */
+  get fingerCount(): number {
+    return this.fingers.size;
   }
 
-  private onDown = (ev: PointerEvent): void => {
-    ev.preventDefault();
-    if (this.opts.onAnyDown?.()) return;
-    if (!this.enabled || !this.target) return;
-    const [x, y] = this.local(ev);
-    const t = this.opts.toSongTime(ev.timeStamp);
-    this.recognizer.setMinDistance(this.opts.flickDistance());
+  private toLocal(clientX: number, clientY: number): [number, number] {
+    if (!this.rect) this.rect = this.el.getBoundingClientRect();
+    return [clientX - this.rect.left, clientY - this.rect.top];
+  }
+
+  // ------------------------------------------------------------------ dedos (comum aos dois caminhos)
+
+  private fingerDown(id: number, cx: number, cy: number, ts: number): void {
+    const [x, y] = this.toLocal(cx, cy);
     // mesmo id ainda ativo (a soltura anterior se perdeu): fecha o toque antigo antes de abrir o novo
-    if (this.active.has(ev.pointerId)) {
-      this.target.pointerUp(ev.pointerId, t, this.opts.laneXAt(x, y));
-      this.opts.onRelease?.(ev.pointerId);
-    }
-    this.recognizer.down(ev.pointerId, x, y, ev.timeStamp);
-    this.active.add(ev.pointerId);
+    if (this.fingers.has(id)) this.fingerUp(id, cx, cy, ts, true);
+    const swallowed = !!this.opts.onAnyDown?.();
+    const live = !swallowed && this.enabled && !!this.target;
+    this.fingers.set(id, { x, y, sent: live });
+    this.recognizer.setMinDistance(this.opts.flickDistance());
+    this.recognizer.down(id, x, y, ts);
     const laneX = this.opts.laneXAt(x, y);
-    this.opts.onPress?.(ev.pointerId, laneX);
-    this.target.pointerDown(ev.pointerId, t, laneX);
+    this.opts.onPress?.(id, laneX);
+    if (!live) return;
+    this.target!.pointerDown(id, this.opts.toSongTime(ts), laneX);
     if (this.opts.haptics?.() && 'vibrate' in navigator) navigator.vibrate?.(6);
+  }
+
+  private fingerMove(id: number, samples: { cx: number; cy: number; ts: number }[]): void {
+    const f = this.fingers.get(id);
+    if (!f) return;
+    for (const s of samples) {
+      const [x, y] = this.toLocal(s.cx, s.cy);
+      f.x = x;
+      f.y = y;
+      const fl = this.recognizer.move(id, x, y, s.ts);
+      if (!f.sent || !this.enabled || !this.target) continue;
+      const laneX = this.opts.laneXAt(x, y);
+      this.target.pointerMove(id, this.opts.toSongTime(s.ts), laneX);
+      if (fl) this.target.flick(id, this.opts.toSongTime(fl.t), fl.angle, laneX);
+    }
+    this.opts.onMoveLane?.(id, this.opts.laneXAt(f.x, f.y));
+  }
+
+  private fingerUp(id: number, cx: number, cy: number, ts: number, cancel: boolean): void {
+    const f = this.fingers.get(id);
+    if (!f) return;
+    this.fingers.delete(id);
+    this.opts.onRelease?.(id);
+    const [x, y] = this.toLocal(cx, cy);
+    // cancelamento do sistema (gesto da borda, alerta): não vale como arrasto
+    const fl = cancel ? (this.recognizer.cancel(id), null) : this.recognizer.up(id, x, y, ts);
+    if (!f.sent || !this.enabled || !this.target) return;
+    const laneX = this.opts.laneXAt(x, y);
+    if (fl) this.target.flick(id, this.opts.toSongTime(fl.t), fl.angle, laneX);
+    this.target.pointerUp(id, this.opts.toSongTime(ts), laneX);
+  }
+
+  // ------------------------------------------------------------------ toque nativo
+
+  private onTouchStart = (ev: TouchEvent): void => {
+    ev.preventDefault();
+    if (!this.touchMode) {
+      this.touchMode = true;
+      // dedos que chegaram antes pelo caminho de ponteiro (o mesmo toque) saem sem efeito
+      for (const id of [...this.fingers.keys()]) if (id < TOUCH_ID_BASE && id < 900) this.dropSilently(id);
+    }
+    for (const t of Array.from(ev.changedTouches)) this.fingerDown(TOUCH_ID_BASE + t.identifier, t.clientX, t.clientY, ev.timeStamp);
   };
 
-  private onMove = (ev: PointerEvent): void => {
-    if (!this.enabled || !this.target || !this.active.has(ev.pointerId)) return;
+  private onTouchMove = (ev: TouchEvent): void => {
+    ev.preventDefault();
+    for (const t of Array.from(ev.changedTouches)) this.fingerMove(TOUCH_ID_BASE + t.identifier, [{ cx: t.clientX, cy: t.clientY, ts: ev.timeStamp }]);
+  };
+
+  private onTouchEnd = (ev: TouchEvent): void => {
+    ev.preventDefault();
+    const cancel = ev.type === 'touchcancel';
+    for (const t of Array.from(ev.changedTouches)) this.fingerUp(TOUCH_ID_BASE + t.identifier, t.clientX, t.clientY, ev.timeStamp, cancel);
+    // segurança: um dedo que o sistema esqueceu de soltar (não está mais em ev.touches) é solto agora
+    const alive = new Set(Array.from(ev.touches).map((t) => TOUCH_ID_BASE + t.identifier));
+    for (const id of [...this.fingers.keys()]) {
+      if (id >= TOUCH_ID_BASE && !alive.has(id)) {
+        const f = this.fingers.get(id)!;
+        const r = this.rect;
+        this.fingerUp(id, f.x + (r?.left ?? 0), f.y + (r?.top ?? 0), ev.timeStamp, true);
+      }
+    }
+  };
+
+  private dropSilently(id: number): void {
+    const f = this.fingers.get(id);
+    if (!f) return;
+    this.fingers.delete(id);
+    this.recognizer.cancel(id);
+    this.opts.onRelease?.(id);
+    if (f.sent && this.enabled && this.target) this.target.pointerUp(id, this.opts.toSongTime(performance.now()), this.opts.laneXAt(f.x, f.y));
+  }
+
+  // ------------------------------------------------------------------ ponteiro
+
+  private onPointerDown = (ev: PointerEvent): void => {
+    if (ev.pointerType === 'touch' && this.touchMode) return;
+    ev.preventDefault();
+    this.fingerDown(ev.pointerId, ev.clientX, ev.clientY, ev.timeStamp);
+  };
+
+  private onPointerMove = (ev: PointerEvent): void => {
+    if (ev.pointerType === 'touch' && this.touchMode) return;
+    if (!this.fingers.has(ev.pointerId)) return;
     ev.preventDefault();
     const list = typeof ev.getCoalescedEvents === 'function' ? ev.getCoalescedEvents() : [];
-    const samples = list.length ? list : [ev];
-    for (const e of samples) {
-      const [x, y] = this.local(e);
-      const f = this.recognizer.move(ev.pointerId, x, y, e.timeStamp);
-      const laneX = this.opts.laneXAt(x, y);
-      this.target.pointerMove(ev.pointerId, this.opts.toSongTime(e.timeStamp), laneX);
-      if (f) this.target.flick(ev.pointerId, this.opts.toSongTime(f.t), f.angle, laneX);
-    }
-    const [lx, ly] = this.local(ev);
-    this.opts.onMoveLane?.(ev.pointerId, this.opts.laneXAt(lx, ly));
+    const samples = (list.length ? list : [ev]).map((e) => ({ cx: e.clientX, cy: e.clientY, ts: e.timeStamp }));
+    this.fingerMove(ev.pointerId, samples);
   };
 
-  private onUp = (ev: PointerEvent): void => {
-    if (!this.active.has(ev.pointerId)) return;
-    this.active.delete(ev.pointerId);
-    if (!this.enabled || !this.target) {
-      this.opts.onRelease?.(ev.pointerId);
-      return;
-    }
-    const [x, y] = this.local(ev);
-    this.opts.onRelease?.(ev.pointerId);
-    // cancelamento do sistema (gesto da borda, alerta): não vale como arrasto
-    const f = ev.type === 'pointerup' ? this.recognizer.up(ev.pointerId, x, y, ev.timeStamp) : (this.recognizer.cancel(ev.pointerId), null);
-    if (f) this.target.flick(ev.pointerId, this.opts.toSongTime(f.t), f.angle, this.opts.laneXAt(x, y));
-    this.target.pointerUp(ev.pointerId, this.opts.toSongTime(ev.timeStamp), this.opts.laneXAt(x, y));
+  private onPointerUp = (ev: PointerEvent): void => {
+    if (ev.pointerType === 'touch' && this.touchMode) return;
+    this.fingerUp(ev.pointerId, ev.clientX, ev.clientY, ev.timeStamp, ev.type === 'pointercancel');
   };
+
+  // ------------------------------------------------------------------ teclado
 
   private onKeyDown = (ev: KeyboardEvent): void => {
     if (ev.repeat || ev.altKey || ev.ctrlKey || ev.metaKey) return;

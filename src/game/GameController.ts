@@ -336,6 +336,8 @@ export class GameController {
     if (this.phase !== 'failed' || !this.session || !this.chart) return;
     // volta uns segundos antes do erro para o jogador se ajustar; a partida (pontos) segue a mesma
     const startAt = Math.max(0, (this.failT ?? this.lastSongT) - 3);
+    // dedos da tentativa anterior saem; os que estiverem na tela entram quando a música voltar
+    this.session.suspend();
     this.session.revive();
     this.failT = null;
     // tira o ERROU da tela: a partida continua normal
@@ -361,6 +363,8 @@ export class GameController {
         if (this.phase !== 'countdown') return;
         this.clock.reset();
         this.audio.play(startAt);
+        // barra que estava sendo segurada no erro: o dedo tem um instante para voltar a ela
+        this.session?.resume(startAt);
         this.input.setEnabled(!this.setup.autoplay);
         this.setPhase('playing');
       });

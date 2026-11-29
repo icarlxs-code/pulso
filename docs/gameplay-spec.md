@@ -35,7 +35,19 @@ Qual nota um toque acerta [D, a partir de `SingleTouchCouldClaimAdjacentInteract
 Arrastar: direção errada só é erro quando o dedo encostou na própria nota de arrastar (ou começou na pista dela sem
 ter tocado outra nota). Arrasto que sobra de outro gesto (polegar rolando ao soltar, fim de nota longa, o outro
 dedo) nunca erra: acerta na direção certa ou é ignorado. Cada dedo é independente: tocar, segurar e arrastar ao
-mesmo tempo com dedos diferentes funciona.
+mesmo tempo com dedos diferentes funciona, com qualquer número de dedos na tela.
+
+Transições com o mesmo dedo, sem levantar [D]:
+- **barra → barra**: terminou uma barra e o dedo continua na tela: a barra seguinte na mesma pista começa sozinha
+  quando chega (até 0,8 s depois); deslizar o dedo para a pista de uma barra que está chegando também vale;
+- **barra → arrastar**: perto do fim da barra (último quarto ou 0,3 s), deslizar para uma tecla de arrastar que chega
+  agora termina a barra ali e acerta o arrasto;
+- **deslizar por cima de uma tecla**: um dedo encostado que entra numa pista acerta a barra que chega (janela do
+  ÓTIMO) ou a tecla que está exatamente no instante (janela do PERFEITO). Dedo parado não toca nada sozinho.
+
+Entrada no celular: eventos de toque nativos (TouchEvent) assim que o aparelho os mostra; sem pinça, rolagem ou
+cancelamento de um dedo porque outro encostou. Dedo encostado durante a pausa, a contagem 3-2-1 ou depois do erro
+entra na partida no instante em que ela volta (a barra segurada durante a contagem continua).
 
 ## Julgamento
 
