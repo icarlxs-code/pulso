@@ -33,6 +33,12 @@ export function SongScreen({ songId }: { songId: string }) {
     );
   }
   const sLock = songLock(song, progress, settings);
+  // setas: troca de música aqui mesmo (o disco e as cores mudam junto)
+  const go = (dir: 1 | -1) => {
+    const i = catalog.findIndex((x) => x.id === song.id);
+    const next = catalog[(i + dir + catalog.length) % catalog.length];
+    navigate({ name: 'song', songId: next.id }, { replace: true });
+  };
   const dLock = difficultyLock(song, diff, progress, settings);
   const rec = progress.records[song.id]?.[diff];
   const grade = rec ? gradeFor(rec.bestScore, diff) : null;
@@ -49,10 +55,18 @@ export function SongScreen({ songId }: { songId: string }) {
     >
       <ScreenHeader title="Música" onBack={() => back()} />
       {/* disco com a capa do álbum girando; o fundo da tela toma as cores da capa */}
-      <div className="album-disc" aria-hidden="true">
-        <span className="album-disc__glow" />
-        <img src={coverUrl(song)} alt="" />
-        <span className="album-disc__hole" />
+      <div className="album-row">
+        <button type="button" className="album-nav" aria-label="Música anterior" onClick={() => go(-1)} disabled={catalog.length < 2}>
+          <Icon name="back" />
+        </button>
+        <div className="album-disc" key={song.id} aria-hidden="true">
+          <span className="album-disc__glow" />
+          <img src={coverUrl(song)} alt="" />
+          <span className="album-disc__hole" />
+        </div>
+        <button type="button" className="album-nav" aria-label="Próxima música" onClick={() => go(1)} disabled={catalog.length < 2}>
+          <Icon name="next" />
+        </button>
       </div>
       <div className="detail__head detail__head--center">
         <div style={{ minWidth: 0 }}>

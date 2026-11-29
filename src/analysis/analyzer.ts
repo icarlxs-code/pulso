@@ -6,7 +6,7 @@ import { fixOctave, fixPhase, tempoFromBeats, trackBeats } from './beats';
 import type { TempoMap } from '../game/engine/types';
 
 /** Versão do algoritmo. Mudou o resultado? Suba a versão (charts salvos guardam a versão que os gerou). */
-export const ANALYZER_VERSION = '2.0.0';
+export const ANALYZER_VERSION = '2.1.0';
 
 export type Band = 'low' | 'mid' | 'high';
 

@@ -316,3 +316,49 @@ describe('falha (como no original: um erro encerra a partida)', () => {
     expect(s.completed).toBe(true);
   });
 });
+
+describe('margem para soltar a nota longa', () => {
+  const notes: RawNote[] = [{ b: 0, l: 0, k: 'hold', e: 4 }]; // 2 s a 120 BPM, começa em 1 s
+  it('soltar um pouco antes do fim não erra, só não é completa', () => {
+    const s = new GameSession(makeChart(notes), { failOnMiss: true });
+    s.pointerDown(1, 1.0, 0);
+    s.update(2.5);
+    s.pointerUp(1, 2.5, 0); // faltavam 0,5 s
+    expect(s.failed).toBe(false);
+    const tail = s.drainEvents().find((e) => e.type === 'judge' && e.part === 'tail');
+    expect(tail && tail.type === 'judge' && tail.judgment).toBe('good');
+  });
+  it('soltar logo no começo ainda é erro', () => {
+    const s = new GameSession(makeChart(notes), { failOnMiss: true });
+    s.pointerDown(1, 1.0, 0);
+    s.pointerUp(1, 1.3, 0);
+    expect(s.failed).toBe(true);
+  });
+});
+
+describe('dois polegares', () => {
+  it('todos os charts publicados e gerados são tocáveis com os dois dedões', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { parseChart } = await import('../../src/game/engine/chart');
+    const { planThumbs } = await import('../../src/game/engine/thumbs');
+    const { analyze } = await import('../../src/analysis/analyzer');
+    const { generateChart } = await import('../../src/analysis/generate');
+    const { makeTestTrack } = await import('../../src/analysis/testbench');
+    for (const s of ['primeiro-pulso', 'neon-carioca', 'mare-alta', 'brasa']) {
+      for (const d of ['normal', 'hard', 'extreme']) {
+        const c = parseChart(JSON.parse(readFileSync(`public/songs/${s}/${d}.json`, 'utf-8')));
+        expect(planThumbs(c).impossible, `${s}/${d}`).toEqual([]);
+      }
+    }
+    for (const id of ['bateria', 'rapidos', 'melodia']) {
+      const tr = makeTestTrack(id);
+      const a = analyze(tr.pcm, tr.sampleRate);
+      for (const d of ['normal', 'hard', 'extreme'] as const) {
+        const c = parseChart(generateChart(a, d, id));
+        expect(planThumbs(c).impossible, `${id}/${d}`).toEqual([]);
+        // nunca 3 notas ao mesmo tempo
+        for (let i = 2; i < c.notes.length; i++) expect(c.notes[i].t - c.notes[i - 2].t > 0.03 || c.notes[i].kind === 'stage').toBe(true);
+      }
+    }
+  }, 60_000);
+});

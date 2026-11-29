@@ -66,7 +66,7 @@ describe('julgamento independente da cadência de quadros', () => {
   const chart = parseChart(generateChart(analyze(tr.pcm, tr.sampleRate), 'extreme', 'bateria'));
   const r = rng(3);
   // jogador "humano": cada ação com desvio aleatório de ±40 ms
-  const inputs = buildAutoplay(chart).map((x) => ({ ...x, t: x.t + (r() - 0.5) * 0.08 })).sort((a, b) => a.t - b.t);
+  const inputs = buildAutoplay(chart).map((x) => ({ ...x, t: x.t + (r() - 0.5) * 0.12 })).sort((a, b) => a.t - b.t);
 
   function play(fps: number, hitchAt = -1) {
     const s = new GameSession(chart);

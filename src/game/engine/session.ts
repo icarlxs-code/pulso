@@ -79,6 +79,9 @@ const HOLD_TOLERANCE = 0.9;
 const HOLD_OFF_PATH_GRACE = 0.15;
 /** Distância (em pistas) para um toque reivindicar a nota da pista vizinha. */
 const ADJACENT_CLAIM = 0.85;
+/** Pode soltar a nota longa até 40% da duração antes do fim (ou 0,5 s, o que for maior) sem errar. */
+const HOLD_EARLY_FRACTION = 0.4;
+const HOLD_EARLY_MIN_S = 0.5;
 
 export interface SessionOptions {
   missPenalty?: MissPenalty;
@@ -449,14 +452,19 @@ export class GameSession {
     const deltaMs = (t - note.end) * 1000;
     const w = this.windows.tap;
     let j: Judgment;
+    // Margem para soltar antes do fim: quem segurou a maior parte não perde a nota, só não ganha a nota
+    // completa (as batidas de hold que faltavam não pontuam e o julgamento do fim cai).
+    const dur = note.end - note.t;
+    const remaining = -deltaMs / 1000;
+    const lenient = remaining <= Math.max(HOLD_EARLY_MIN_S, dur * HOLD_EARLY_FRACTION);
     if (note.endDir) {
-      // Soltou sem deslizar: perto do fim vale ÓTIMO; cedo demais quebra.
-      j = -deltaMs <= w.great ? 'great' : 'miss';
+      // Soltou sem deslizar: perto do fim vale ÓTIMO; um pouco antes vale BOM.
+      j = -deltaMs <= w.great ? 'great' : lenient ? 'good' : 'miss';
     } else if (deltaMs >= -w.perfectPlus) {
       j = 'perfectPlus';
     } else {
       const c = classify(deltaMs, w);
-      j = c && c !== 'good' ? c : 'miss';
+      j = c && c !== 'good' ? c : lenient ? 'good' : 'miss';
     }
     this.finishHold(hi, t, j, deltaMs);
   }

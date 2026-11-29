@@ -47,7 +47,12 @@ describe('banco de sincronização (faixas sintetizadas com gabarito)', () => {
         kN++;
         if (at.some((e) => allowed[e.kind].includes(o.kind ?? ''))) kOk++;
       }
+      // notas que caem em bumbo ou caixa (o chart deve seguir a bateria)
+      const drumT = tr.events.filter((e) => e.kind === 'kick' || e.kind === 'snare').map((e) => e.t);
+      const onDrum = chart.notes.filter((n) => n.kind !== 'stage').filter((n) => drumT.some((t) => Math.abs(t - n.t) < 0.02)).length
+        / Math.max(1, chart.notes.filter((n) => n.kind !== 'stage').length);
       const row = {
+        notesOnDrums: r2(onDrum),
         kindAccuracy: r2(kN ? kOk / kN : 0),
         ms: Math.round(ms),
         bpmTrue: tr.bpm,

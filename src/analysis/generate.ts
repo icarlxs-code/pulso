@@ -3,6 +3,7 @@
 import { parseChart, validateChart, type RawChart, type RawNote } from '../game/engine/chart';
 import type { Difficulty, SwipeDir } from '../game/engine/types';
 import { timeToBeat } from '../game/engine/timing';
+import { thumbRepair } from '../game/engine/thumbs';
 import { ANALYZER_VERSION } from './analyzer';
 import type { Analysis, Onset } from './analyzer';
 
@@ -18,6 +19,9 @@ interface P {
   endFlickRate: number;
   dirs: SwipeDir[];
 }
+
+/** Densidade (notas/s) sem chimbal acima da qual o chimbal deixa de virar nota. */
+const HAT_FREE_DENSITY: Record<Difficulty, number> = { normal: 0.8, hard: 1.4, extreme: 2.2 };
 
 const CARD: SwipeDir[] = ['up', 'down', 'left', 'right'];
 const ALL8: SwipeDir[] = [...CARD, 'upLeft', 'upRight', 'downLeft', 'downRight'];
@@ -55,7 +59,8 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string, seed =
     if (o.t < start || o.t > end - 0.4) continue;
     if (stageTimes.some((s) => Math.abs(o.t - s) < clear)) continue;
     const e = energyAt(o.t);
-    if (o.strength < P.threshold * (e < 0.35 ? 1.6 : 1)) continue;
+    const drum = o.kind === 'kick' || o.kind === 'snare';
+    if (o.strength < P.threshold * (e < 0.35 ? 1.6 : 1) * (drum ? 0.7 : 1)) continue;
     let prio = o.strength + e * 0.2;
     // eventos na batida ganham prioridade, mas contratempos e síncopes continuam (o BPM só orienta)
     if (o.grid === 1) prio += 0.25;
@@ -65,9 +70,24 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string, seed =
       if (Math.abs(b - Math.round(b)) * spb < 0.035) prio += 0.25;
     }
     prio += 0.1 * (o.confidence ?? 0.5);
+    // bumbo e caixa mandam: as notas seguem a bateria; chimbal e prato só completam nos níveis altos
+    if (o.kind === 'kick' || o.kind === 'snare') prio += 0.35;
+    else if (o.kind === 'hihat' || o.kind === 'cymbal') prio -= 0.2;
+    else if (o.kind === 'other') prio -= 0.1;
     if (o.band === 'low' || o.band === 'mid') prio += 0.08;
     if (o.sustain >= P.holdMinS) prio += 0.15;
     cands.push({ o, prio });
+  }
+  // A bateria dá o ritmo: chimbal e prato saem do Normal e do Difícil (e só os fortes ficam no Extremo),
+  // a não ser que a música tenha pouca bateria (aí eles seguram o ritmo).
+  const isHat = (o: Onset) => o.kind === 'hihat' || o.kind === 'cymbal';
+  const span = Math.max(1, end - start);
+  const others = cands.filter((c) => !isHat(c.o)).length;
+  if (others / span >= HAT_FREE_DENSITY[d]) {
+    for (let i = cands.length - 1; i >= 0; i--) {
+      const c = cands[i];
+      if (isHat(c.o) && (d !== 'extreme' || c.o.strength < 0.5)) cands.splice(i, 1);
+    }
   }
   const chosen: Onset[] = [];
   const taken: number[] = [];
@@ -165,13 +185,23 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string, seed =
     notes: repair(notes.sort((p, q) => p.b - q.b || p.l - q.l), spb),
   };
   // garantia final: sem erros de jogabilidade
-  for (let pass = 0; pass < 6; pass++) {
-    const chart = parseChart(raw);
-    const bad = new Set(validateChart(chart).filter((x) => x.level === 'error').map((x) => x.noteId));
-    if (!bad.size) break;
-    const sorted = [...raw.notes].sort((p, q) => p.b - q.b || p.l - q.l);
-    raw.notes = sorted.filter((n, i) => !bad.has(chart.notes[i]?.id) || n.k === 'stage');
+  for (let round = 0; round < 3; round++) {
+    // tudo tem de ser tocável com os dois polegares
+    {
+      const sorted = [...raw.notes].sort((p, q) => p.b - q.b || p.l - q.l);
+      const chart = parseChart({ ...raw, notes: sorted });
+      const drop = thumbRepair(chart);
+      raw.notes = sorted.filter((_, i) => !drop.has(chart.notes[i].index));
+    }
+    for (let pass = 0; pass < 6; pass++) {
+      const chart = parseChart(raw);
+      const bad = new Set(validateChart(chart).filter((x) => x.level === 'error').map((x) => x.noteId));
+      if (!bad.size) break;
+      const sorted = [...raw.notes].sort((p, q) => p.b - q.b || p.l - q.l);
+      raw.notes = sorted.filter((n, i) => !bad.has(chart.notes[i]?.id) || n.k === 'stage');
+    }
   }
+
   return raw;
 }
 

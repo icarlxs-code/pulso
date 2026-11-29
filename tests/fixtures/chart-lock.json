@@ -4,47 +4,47 @@
     "hash": "7594b4caea33d979"
   },
   "brasa/hard": {
-    "version": "1.0.0",
-    "hash": "28f0e6e4e3d57148"
+    "version": "1.1.0",
+    "hash": "c4ec7f59a627a13e"
   },
   "brasa/extreme": {
-    "version": "1.0.0",
-    "hash": "94aa39c8feceebe8"
+    "version": "1.1.0",
+    "hash": "8fdd83b27db0563e"
   },
   "mare-alta/normal": {
     "version": "1.0.0",
     "hash": "a6a0c51600173017"
   },
   "mare-alta/hard": {
-    "version": "1.0.0",
-    "hash": "c6ff9e5fc7f6085e"
+    "version": "1.1.0",
+    "hash": "40be71de0d303559"
   },
   "mare-alta/extreme": {
-    "version": "1.0.0",
-    "hash": "de83d439849f9b84"
+    "version": "1.1.0",
+    "hash": "fdef0f62ccc7f59c"
   },
   "neon-carioca/normal": {
     "version": "1.0.0",
     "hash": "4cfb6cdb1e12f249"
   },
   "neon-carioca/hard": {
-    "version": "1.0.0",
-    "hash": "17b5cfaabed0b3a5"
+    "version": "1.1.0",
+    "hash": "f939eb8b0c49213b"
   },
   "neon-carioca/extreme": {
-    "version": "1.0.0",
-    "hash": "18224925c25b9c3a"
+    "version": "1.1.0",
+    "hash": "4d642bc0d7e064dc"
   },
   "primeiro-pulso/normal": {
     "version": "1.0.0",
     "hash": "2d3ccc12b61b63d6"
   },
   "primeiro-pulso/hard": {
-    "version": "1.0.0",
-    "hash": "3a6e238ec46534c7"
+    "version": "1.1.0",
+    "hash": "3d3001c233601677"
   },
   "primeiro-pulso/extreme": {
-    "version": "1.0.0",
-    "hash": "a5f4127fb5b4a83e"
+    "version": "1.1.0",
+    "hash": "43dd9a43da344ef7"
   }
 }
