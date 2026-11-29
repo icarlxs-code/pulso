@@ -38,7 +38,10 @@ function usePreview(song: SongMeta | undefined, enabled: boolean): React.RefObje
     if (!song || !enabled) return;
     const ctx = audio.context;
     if (!ctx) return;
-    const el = new Audio(audioUrl(song));
+    const el = new Audio();
+    // o áudio vem da nuvem (outro domínio): sem isto o navegador entrega silêncio para o Web Audio
+    el.crossOrigin = 'anonymous';
+    el.src = audioUrl(song);
     el.preload = 'auto';
     el.loop = true;
     const src = ctx.createMediaElementSource(el);
