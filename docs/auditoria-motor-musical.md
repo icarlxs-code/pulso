@@ -102,8 +102,14 @@ música (arquivo) ──FFmpeg──► mistura 44,1 kHz
   (`tools/engine/motor/estilo.py`). Um classificador só por ritmo, testado em 7 músicas conhecidas, errou 6 e foi
   descartado. Forró e pagode não existem como classe no AudioSet: saem das pistas de sanfona, pandeiro e
   cavaquinho junto com "música latino-americana". A voz conta como instrumento; a lista junta o modelo e a
-  energia das faixas separadas. Roda no servidor (o modelo tem ~330 MB); a tela da música mostra o estilo quando
-  a confiança passa de 25% e a lista de instrumentos.
+  energia das faixas separadas; quando a faixa "outros" tem energia, o instrumento principal dela entra na lista
+  (guitarra no metal, cavaquinho no pagode) mesmo que a mistura o esconda. Roda no servidor (o modelo tem
+  ~330 MB); a tela da música mostra os **dois estilos mais prováveis** ("Metal · Rock") e os instrumentos.
+- **Medido nas 11 músicas diferentes da nuvem** (primeira rodada, 29/11): certo em Duality (Metal), Como um Raio
+  (Hip hop), Passada de Mão 8-bit (Eletrônica), In the Name of Love (Pop); errado em Heart Attack (saiu "K-pop":
+  a regra de K-pop foi retirada, o modelo não separa K-pop de pop) e Mama (saiu "Latina"); Sou Pagodeiro saiu
+  "Latina" com pagode em 2º (a regra de pagode foi reforçada); Descer saiu Reggae/Hip hop com confiança baixa.
+  Mostrar os dois mais prováveis acerta pelo menos um em quase todas. O estilo é uma estimativa, não um rótulo.
 - **Falsete vira nota longa:** trecho no alto da extensão do cantor (15% mais agudo), com 0,35 s ou mais e altura
   estável, é marcado como sustentado; o gerador transforma em nota de segurar que termina onde a voz termina.
 - **Continuação de nota (melisma) junta na sílaba anterior** em vez de virar uma tecla nova.

@@ -4,7 +4,8 @@
 O ritmo sozinho não basta para dizer o estilo (testado em 7 músicas conhecidas: errou quase todas), então
 quem decide é o modelo, ouvindo seis trechos de 10 s espalhados pela música. Estilos brasileiros que o
 AudioSet não tem como classe (forró, pagode) saem das pistas de instrumento (sanfona, pandeiro, cavaquinho)
-junto com "música latino-americana"; K-pop, do pop com sinal de "música da Ásia". A lista de instrumentos junta o
+junto com "música latino-americana". K-pop não dá para separar de pop pelo som (testado: o modelo chamou pop
+americano de "música da Ásia" e não reconheceu o K-pop de verdade), então vira Pop. A lista de instrumentos junta o
 modelo e a energia das faixas separadas.
 
 Precisa de torch, torchlibrosa e panns-inference; os pesos (~330 MB, zenodo) e a lista de classes são
@@ -122,11 +123,11 @@ def _classificar(mix: np.ndarray, sr: int, energia_faixas: dict[str, float] | No
     acc, latin = p(['Accordion']), p(['Music of Latin America'])
     perc = max(p(['Tambourine']), p(['Ukulele', 'Mandolin']), p(['Percussion']))
     sc['forro'] = acc * 1.6 + 0.4 * latin if acc > 0.08 else 0.0
-    sc['pagode'] = (perc * 0.8 + latin) if latin > 0.12 and acc < 0.08 else 0.0
-    # K-pop também não é classe do AudioSet: pop com sinal de "música da Ásia" (palpite, marcado assim no nome)
-    asia = p(['Music of Asia'])
-    sc['kpop'] = sc['pop'] * 0.7 + asia * 1.3 if asia > 0.08 and sc['pop'] > 0.15 else 0.0
-    nomes = {k: v[0] for k, v in ESTILOS.items()} | {'forro': 'Forró', 'pagode': 'Pagode / samba', 'kpop': 'K-pop / pop asiático'}
+    # samba/pagode sai no AudioSet como "salsa" + "música latino-americana" (medido: Sou Pagodeiro, salsa 0,43 e
+    # América Latina 0,24); com esse sinal forte, para o público do jogo pagode é o palpite mais provável
+    salsa = p(['Salsa music'])
+    sc['pagode'] = (max(salsa, latin) * 1.12 + perc * 0.5) if latin > 0.12 and acc < 0.08 else 0.0
+    nomes = {k: v[0] for k, v in ESTILOS.items()} | {'forro': 'Forró', 'pagode': 'Pagode / samba'}
     ordem = sorted(sc, key=lambda k: -sc[k])
     best, second = ordem[0], ordem[1]
     conf = float(min(1.0, sc[best] / 0.4) * min(1.0, (sc[best] - sc[second]) / max(0.05, sc[best]) * 2))
@@ -142,6 +143,16 @@ def _classificar(mix: np.ndarray, sr: int, energia_faixas: dict[str, float] | No
             v = max(v, 0.3 if energia_faixas.get('bass', 0) > 0.06 else 0)
         if v >= 0.12:
             inst.append({'nome': nome, 'p': round(v, 3)})
+    # a faixa "outros" (tudo que não é voz, bateria e baixo) tem energia: diga qual é o instrumento dela, mesmo
+    # que na mistura o modelo dê pouca chance (guitarra distorcida no metal, cavaquinho no pagode)
+    if energia_faixas and energia_faixas.get('other', 0) > 0.12:
+        nomes_inst = {n for n, _ in INSTRUMENTOS}
+        ja = {i['nome'] for i in inst}
+        cand = [(n, p(c)) for n, c in INSTRUMENTOS if n in nomes_inst - ja - {'voz', 'bateria', 'baixo', 'percussão'}]
+        if cand:
+            n, v = max(cand, key=lambda x: x[1])
+            if v >= 0.01:
+                inst.append({'nome': n, 'p': round(max(v, 0.12), 3)})
     inst.sort(key=lambda d: -d['p'])
     top = np.argsort(-prob)[:12]
     return {

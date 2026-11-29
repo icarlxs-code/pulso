@@ -73,7 +73,8 @@ export function SongScreen({ songId }: { songId: string }) {
           <h2 className="detail__title">{song.title}</h2>
           <div className="detail__artist">{song.artist}</div>
           <div className="detail__facts">
-            <span>{song.estilo && song.estilo.confianca >= 0.25 ? song.estilo.nome : song.genre}</span>
+            {/* estilo ouvido pelo modelo: os dois mais prováveis (o modelo erra; os dois juntos quase sempre acertam um) */}
+            <span>{song.estilo ? [song.estilo.nome, song.estilo.segundo].filter(Boolean).join(' · ') : song.genre}</span>
             <span>{song.bpm} BPM</span>
             <span>{fmtTime(song.duration)}</span>
           </div>
