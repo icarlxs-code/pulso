@@ -19,7 +19,7 @@ const QUALITY = [
 ];
 const QUALITY_KEY = 'hq.quality';
 
-export type GamePhase = 'loading' | 'ready' | 'countdown' | 'playing' | 'paused' | 'finishing' | 'finished' | 'error';
+export type GamePhase = 'loading' | 'ready' | 'countdown' | 'playing' | 'paused' | 'failed' | 'finishing' | 'finished' | 'error';
 
 export interface GameSettings {
   musicVolume: number;
@@ -292,6 +292,41 @@ export class GameController {
     this.setPhase('ready');
   }
 
+  /** Continuar depois de um erro vale nas partidas normais (não no tutorial nem na demonstração). */
+  private canContinueAfterFail(): boolean {
+    return !this.setup.tutorial && !this.setup.autoplay;
+  }
+
+  /** Errou: a música para no erro e o jogador escolhe entre continuar dali ou ver o resultado. */
+  private enterFailed(): void {
+    this.input.setEnabled(false);
+    this.audio.pause();
+    this.audio.playSfx('miss', 'sfx');
+    if (this.setup.settings.haptics) navigator.vibrate?.([40, 60, 40]);
+    this.setPhase('failed');
+  }
+
+  /** Continua a partir de alguns segundos antes do erro, com a contagem de pontos recomeçando dali. */
+  continueFromFail(): void {
+    if (this.phase !== 'failed' || !this.chart) return;
+    const startAt = Math.max(0, (this.failT ?? this.lastSongT) - 2.5);
+    this.session = new GameSession(this.chart, { failOnMiss: true, startAt });
+    this.failT = null;
+    this.hitLog.length = 0;
+    this.input.setTarget(this.session);
+    this.input.setEnabled(!this.setup.autoplay);
+    this.audio.setMusicFade(1);
+    this.clock.reset();
+    this.audio.play(startAt);
+    this.setPhase('playing');
+  }
+
+  /** Vê o resultado do erro (fim da partida, como antes). */
+  giveUpAfterFail(): void {
+    if (this.phase !== 'failed') return;
+    this.finish();
+  }
+
   /** Estatísticas parciais (para registrar tentativa abandonada). */
   partialStats(): { stats: AttemptStats; chartVersion: string; playedSeconds: number } | null {
     if (!this.session || !this.chart) return null;
@@ -371,7 +406,10 @@ export class GameController {
       const ev = s.drainEvents();
       if (ev.length) this.handleEvents(ev, now);
       if (this.setup.tutorial) this.tutorialHints(t);
-      if ((s.completed || s.failed) && this.phase === 'playing') this.finish();
+      if (s.failed && this.phase === 'playing' && this.canContinueAfterFail()) this.enterFailed();
+      else if ((s.completed || s.failed) && this.phase === 'playing') this.finish();
+    } else if (s && this.phase === 'failed') {
+      t = this.failT ?? this.lastSongT;
     } else if (s && (this.phase === 'paused' || this.phase === 'countdown')) {
       t = this.audio.songTime();
     }
@@ -389,7 +427,7 @@ export class GameController {
       ? 'ready'
       : this.phase === 'finishing' || this.phase === 'finished'
         ? 'complete'
-        : this.phase === 'paused' || this.phase === 'countdown'
+        : this.phase === 'paused' || this.phase === 'countdown' || this.phase === 'failed'
           ? 'paused'
           : 'playing';
     const drawT = t + (this.setup.settings.visualOffsetMs ?? 0) / 1000;

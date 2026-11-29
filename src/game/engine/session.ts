@@ -87,6 +87,11 @@ export interface SessionOptions {
   missPenalty?: MissPenalty;
   /** Como no original: um ERROU encerra a partida (o tutorial não usa). */
   failOnMiss?: boolean;
+  /**
+   * Continuar depois de um erro: as notas antes deste instante (s) já ficam como feitas (não pontuam, não
+   * erram) e a partida segue daqui, com a contagem de pontos começando agora.
+   */
+  startAt?: number;
 }
 
 export class GameSession {
@@ -149,6 +154,15 @@ export class GameSession {
     }));
     this.endTime = chart.notes.reduce((m, n) => Math.max(m, noteEnd(n)), 0);
     this.stageCount = chart.notes.filter((n) => n.kind === 'stage').length;
+    const startAt = opts.startAt ?? 0;
+    if (startAt > 0) {
+      for (let i = 0; i < chart.notes.length; i++) {
+        const n = chart.notes[i];
+        if (n.t >= startAt) break;
+        this.states[i].status = 'done';
+        if (n.kind === 'stage') this.stage = n.stage;
+      }
+    }
     this.maxGoodS = Math.max(this.windows.tap.good, this.windows.flick.good) / 1000;
   }
 

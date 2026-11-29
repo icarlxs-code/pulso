@@ -263,6 +263,21 @@ export function Game({
           </div>
         )}
 
+        {phase === 'failed' && (
+          <div className="game__overlay game__overlay--dim">
+            <div className="pause-menu" role="dialog" aria-label="Errou">
+              <h2>Errou</h2>
+              <p className="prose" style={{ margin: 0 }}>Quer continuar daqui ou ver o resultado?</p>
+              <Button block className="btn--hero" icon="restart" onClick={() => ctrlRef.current?.continueFromFail()} autoFocus>
+                Continuar de onde errou
+              </Button>
+              <Button block variant="secondary" onClick={() => ctrlRef.current?.giveUpAfterFail()}>
+                Ver resultado
+              </Button>
+            </div>
+          </div>
+        )}
+
         {phase === 'paused' && (
           <div className="game__overlay game__overlay--dim">
             <div className="pause-menu" role="dialog" aria-label="Pausa">
