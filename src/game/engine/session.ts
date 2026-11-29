@@ -87,11 +87,6 @@ export interface SessionOptions {
   missPenalty?: MissPenalty;
   /** Como no original: um ERROU encerra a partida (o tutorial não usa). */
   failOnMiss?: boolean;
-  /**
-   * Continuar depois de um erro: as notas antes deste instante (s) já ficam como feitas (não pontuam, não
-   * erram) e a partida segue daqui, com a contagem de pontos começando agora.
-   */
-  startAt?: number;
 }
 
 export class GameSession {
@@ -114,6 +109,8 @@ export class GameSession {
   completed = false;
   /** Partida encerrada por erro (falha). */
   failed = false;
+  /** Nota que causou o erro (para continuar a partida dela). */
+  private failNote: Note | null = null;
   private failOnMiss: boolean;
 
   private events: GameEvent[] = [];
@@ -154,15 +151,6 @@ export class GameSession {
     }));
     this.endTime = chart.notes.reduce((m, n) => Math.max(m, noteEnd(n)), 0);
     this.stageCount = chart.notes.filter((n) => n.kind === 'stage').length;
-    const startAt = opts.startAt ?? 0;
-    if (startAt > 0) {
-      for (let i = 0; i < chart.notes.length; i++) {
-        const n = chart.notes[i];
-        if (n.t >= startAt) break;
-        this.states[i].status = 'done';
-        if (n.kind === 'stage') this.stage = n.stage;
-      }
-    }
     this.maxGoodS = Math.max(this.windows.tap.good, this.windows.flick.good) / 1000;
   }
 
@@ -252,6 +240,7 @@ export class GameSession {
     }
     if (j === 'miss' && this.failOnMiss && !this.failed) {
       this.failed = true;
+      this.failNote = note;
       this.events.push({ type: 'fail', note, t });
     }
     if (note.kind === 'stage') {
@@ -499,6 +488,30 @@ export class GameSession {
   }
 
   // ------------------------------------------------------------------ pausa
+
+  /**
+   * Continua depois do erro, na mesma partida: pontos, streak e estatísticas continuam somando e a nota
+   * que errou volta a ser uma nota para acertar. As notas já julgadas não são julgadas de novo.
+   */
+  revive(): void {
+    if (!this.failed) return;
+    this.failed = false;
+    const note = this.failNote;
+    this.failNote = null;
+    const idx = note ? this.chart.notes.indexOf(note) : -1;
+    if (idx >= 0) {
+      const st = this.states[idx];
+      const judgedParts = note!.kind === 'hold' ? 2 : 1;
+      this.counts.miss = Math.max(0, this.counts.miss - judgedParts);
+      this.judgedUnits = Math.max(0, this.judgedUnits - judgedParts);
+      st.status = 'pending';
+      st.judgment = null;
+      st.tailJudgment = null;
+      st.hitAt = -1;
+      st.endedAt = -1;
+      this.scanFrom = Math.min(this.scanFrom, idx);
+    }
+  }
 
   /** Pausa: solta todos os dedos; holds em andamento ficam suspensos (não quebram). */
   suspend(): void {

@@ -308,12 +308,11 @@ export class GameController {
 
   /** Continua a partir de alguns segundos antes do erro, com a contagem de pontos recomeçando dali. */
   continueFromFail(): void {
-    if (this.phase !== 'failed' || !this.chart) return;
-    const startAt = Math.max(0, (this.failT ?? this.lastSongT) - 2);
-    this.session = new GameSession(this.chart, { failOnMiss: true, startAt });
+    if (this.phase !== 'failed' || !this.session || !this.chart) return;
+    // volta uns segundos antes do erro para o jogador se ajustar; a partida (pontos) segue a mesma
+    const startAt = Math.max(0, (this.failT ?? this.lastSongT) - 3);
+    this.session.revive();
     this.failT = null;
-    this.hitLog.length = 0;
-    this.input.setTarget(this.session);
     this.input.setEnabled(false);
     this.audio.setMusicFade(1);
     // contagem 3-2-1 com a música parada no ponto, depois toca sozinha (sem precisar tocar na tela)
