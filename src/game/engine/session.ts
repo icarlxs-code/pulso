@@ -62,7 +62,8 @@ export type GameEvent =
   | { type: 'holdStart'; note: HoldNote; t: number }
   | { type: 'holdEnd'; note: HoldNote; ok: boolean; t: number }
   | { type: 'emptyTap'; lane: Lane; t: number }
-  | { type: 'complete'; t: number };
+  | { type: 'complete'; t: number }
+  | { type: 'fail'; note: Note; t: number };
 
 interface PointerState {
   laneX: number;
@@ -81,6 +82,8 @@ const ADJACENT_CLAIM = 0.85;
 
 export interface SessionOptions {
   missPenalty?: MissPenalty;
+  /** Como no original: um ERROU encerra a partida (o tutorial não usa). */
+  failOnMiss?: boolean;
 }
 
 export class GameSession {
@@ -101,6 +104,9 @@ export class GameSession {
   readonly counts: Record<Judgment, number>;
   judgedUnits = 0;
   completed = false;
+  /** Partida encerrada por erro (falha). */
+  failed = false;
+  private failOnMiss: boolean;
 
   private events: GameEvent[] = [];
   private pointers = new Map<number, PointerState>();
@@ -118,6 +124,7 @@ export class GameSession {
     this.chart = chart;
     this.rules = DIFFICULTY_RULES[chart.difficulty];
     this.windows = computeWindows(chart.tempo.bpm, chart.difficulty);
+    this.failOnMiss = !!opts.failOnMiss;
     const penalty = opts.missPenalty ?? DEFAULT_MISS_PENALTY;
     this.tracker = new StreakTracker(this.rules.milestones, penalty);
     const scale = computeScoreScale(chart, penalty);
@@ -226,6 +233,10 @@ export class GameSession {
         broken: j === 'miss' && change.before > 0,
       });
     }
+    if (j === 'miss' && this.failOnMiss && !this.failed) {
+      this.failed = true;
+      this.events.push({ type: 'fail', note, t });
+    }
     if (note.kind === 'stage') {
       this.stage = note.stage;
       this.events.push({
@@ -277,7 +288,13 @@ export class GameSession {
   // ------------------------------------------------------------------ entrada
 
   /** Dedo (ou tecla) pressionado na posição `laneX` (0..2, contínuo). */
+  /** Partida acabou (completa ou falhou). */
+  get ended(): boolean {
+    return this.completed || this.failed;
+  }
+
   pointerDown(id: number, t: number, laneX: number): void {
+    if (this.failed) return;
     const p: PointerState = { laneX, downX: laneX, downAt: t, hold: -1, armed: -1 };
     this.pointers.set(id, p);
     // Retomada após pausa: dedo de volta sobre um hold suspenso.
@@ -293,6 +310,21 @@ export class GameSession {
     }
     const i = this.findCandidate(laneX, t, 'press');
     if (i < 0) {
+      // tecla errada: tocou outra pista enquanto uma nota estava no ponto de acerto
+      if (this.failOnMiss) {
+        const w = this.windows.tap.great / 1000;
+        const notes = this.chart.notes;
+        for (let k = this.scanFrom; k < notes.length && notes[k].t <= t + w; k++) {
+          const n = notes[k];
+          if (this.states[k].status !== 'pending' || Math.abs(n.t - t) > w || n.kind === 'stage') continue;
+          const st = this.states[k];
+          st.status = 'missed';
+          st.judgment = 'miss';
+          st.hitAt = t;
+          this.judge(n, 'note', 'miss', (t - n.t) * 1000, t);
+          return;
+        }
+      }
       this.events.push({ type: 'emptyTap', lane: this.laneOf(laneX), t });
       return;
     }
@@ -343,6 +375,7 @@ export class GameSession {
    * há ponteiro: sem pista, vale a nota de swipe pendente mais próxima no tempo.
    */
   flick(id: number | null, t: number, angle: number, laneX?: number): void {
+    if (this.failed) return;
     const p = id !== null ? this.pointers.get(id) : undefined;
     // Fim de hold com seta.
     if (p && p.hold >= 0) {
@@ -465,6 +498,7 @@ export class GameSession {
 
   /** Avança o tempo: erros automáticos, batidas de hold, fim de holds e fim da música. */
   update(t: number): void {
+    if (this.failed) return;
     const notes = this.chart.notes;
     // 1. Notas que passaram da janela sem ação.
     for (let i = this.scanFrom; i < notes.length; i++) {

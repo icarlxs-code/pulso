@@ -48,6 +48,7 @@ export class StreakTracker {
     const multiplierBefore = this.multiplier;
     const effect = STREAK_EFFECT[j];
     if (effect === 'inc') this.streak += 1;
+    else if (effect === 'reduce') this.streak = this.dropLevel(before);
     else if (effect === 'break') this.streak = this.penalty === 'reset' ? 0 : this.dropLevel(before);
     this.maxStreak = Math.max(this.maxStreak, this.streak);
     const after = this.streak;

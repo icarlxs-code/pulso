@@ -82,6 +82,13 @@ export class Playfield {
   private completeT0 = -1;
   private cover: HTMLImageElement | null = null;
   private litLevel = 0;
+  /** "Febre" da sequência (0..1): sobe a cada PERFEITO, esfria aos poucos quando a sequência cai. */
+  private heat = 0;
+  private fireSprite: { key: string; c: HTMLCanvasElement } | null = null;
+  private emberSprite: HTMLCanvasElement | null = null;
+  private embers: { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; ph: number }[] = [];
+  private emberAcc = 0;
+  private failT0 = -1;
   private bgLayers: { off: HTMLCanvasElement; on: HTMLCanvasElement } | null = null;
   private glowGrad: { hitBelow: CanvasGradient; hitAbove: CanvasGradient; missBelow: CanvasGradient; missAbove: CanvasGradient } | null = null;
   private flareGrad: CanvasGradient | null = null;
@@ -242,6 +249,12 @@ export class Playfield {
         case 'holdEnd':
           this.holdingLanes.delete(e.note.lane);
           break;
+        case 'fail':
+          this.failT0 = now;
+          this.judge = { j: 'miss', t0: now, delta: 0 };
+          this.laneGlowT[e.note.lane] = now;
+          this.laneGlowMiss[e.note.lane] = true;
+          break;
         case 'emptyTap':
           this.laneGlowT[e.lane] = now - LANE_GLOW_MS * 0.0006;
           this.laneGlowMiss[e.lane] = false;
@@ -278,6 +291,9 @@ export class Playfield {
     this.streakText = null;
     this.stageBanner = null;
     this.completeT0 = -1;
+    this.failT0 = -1;
+    this.heat = 0;
+    this.embers.length = 0;
     this.holdingLanes.clear();
     this.laneGlowT = [-1e9, -1e9, -1e9];
     for (const p of this.particles) p.alive = false;
@@ -302,13 +318,20 @@ export class Playfield {
     this.lastNow = now;
     if (bands) this.bands.set(bands);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    const lit = Math.min(1, hud.intensity >= 0.5 ? 1 : hud.intensity * 0.6);
-    this.litLevel += (lit - this.litLevel) * Math.min(1, dt * 4);
+    // febre: cresce com a sequência (nível do marco + progresso até o próximo) e esfria devagar
+    const target = mode === 'playing' || mode === 'complete'
+      ? Math.min(1, hud.intensity * 0.8 + hud.progress * (hud.multiplier > 1 ? 0.2 : 0.12))
+      : this.heat;
+    const failing = this.failT0 > 0;
+    const goal = failing ? 0 : target;
+    this.heat += (goal - this.heat) * Math.min(1, dt * (goal > this.heat ? 2.2 : failing ? 3 : 0.9));
+    this.litLevel = Math.min(1, this.heat * 1.15);
     this.drawBackground(t, session, mode);
     if (!this.trackLayer) this.trackLayer = this.buildTrack();
     const fade = this.completeT0 > 0 ? Math.max(0, 1 - (now - this.completeT0) / 0.8) : 1;
     ctx.globalAlpha = fade;
     ctx.drawImage(this.trackLayer, 0, 0, this.W, this.H);
+    this.drawFire(now);
     this.drawLaneGlows(now);
     this.drawRails(t);
     if (session) {
@@ -318,6 +341,7 @@ export class Playfield {
     if (mode === 'ready') this.drawReadyTiles();
     this.drawFlashes(now);
     this.drawParticles(dt);
+    this.drawEmbers(dt);
     ctx.globalAlpha = 1;
     this.drawRings(now);
     this.drawStageBanner(now);
@@ -325,6 +349,7 @@ export class Playfield {
     if (mode === 'ready') this.dim(0.45);
     else this.drawHud(hud, t, session, now);
     if (this.completeT0 > 0 && now > this.completeT0) this.drawComplete(now - this.completeT0);
+    if (this.failT0 > 0) this.drawFail(now - this.failT0);
   }
 
   /** Fundo em duas versões (apagado e aceso, com raios) pré-renderizadas: o quadro só faz dois drawImage. */
@@ -583,8 +608,9 @@ export class Playfield {
       if (uHead > 1.1 || uTail < this.uBottom) continue;
       const active = st.status === 'holding';
       const broken = st.status === 'broken' || st.status === 'missed';
-      if (st.status === 'done' && uTail < -L) continue;
-      const from = active ? 0 : uHead;
+      // nota longa concluída some na hora; quebrada só mostra o que ainda não chegou na zona de acerto
+      if (st.status === 'done') continue;
+      const from = active ? 0 : broken ? Math.max(uHead, 0) : uHead;
       const to = Math.min(uTail, 1.1);
       if (to <= from) continue;
       // amostras do caminho
@@ -737,6 +763,143 @@ export class Playfield {
 
   private drawSpriteScaled(img: HTMLCanvasElement, u: number, laneX: number, alpha: number, k: number): void {
     this.drawSprite(img, u, laneX, alpha, k);
+  }
+
+  /** Chamas atrás da pista: gradiente pré-desenhado, tremulando, com força proporcional à febre. */
+  private drawFire(now: number): void {
+    if (this.heat < 0.03) return;
+    const ctx = this.ctx;
+    const key = `${this.W}x${this.H}:${this.theme.glow}`;
+    if (!this.fireSprite || this.fireSprite.key !== key) {
+      const c = document.createElement('canvas');
+      const w = Math.max(64, Math.round(this.W * 0.5)), h = Math.max(64, Math.round(this.H * 0.5));
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d')!;
+      const hot = mixHex('#ff7a1a', this.theme.glow, 0.35);
+      const core = mixHex('#ffd36b', this.theme.hit, 0.25);
+      g.globalCompositeOperation = 'lighter';
+      for (let k = 0; k < 9; k++) {
+        const x = (w * (k + 0.5)) / 9 + (Math.sin(k * 7.3) * w) / 30;
+        const r = h * (0.55 + 0.35 * Math.abs(Math.sin(k * 3.1)));
+        g.save();
+        g.translate(x, h);
+        g.scale(0.45, 1);
+        const gr = g.createRadialGradient(0, 0, 0, 0, 0, r);
+        gr.addColorStop(0, hexA(core, 0.55));
+        gr.addColorStop(0.35, hexA(hot, 0.35));
+        gr.addColorStop(1, hexA(hot, 0));
+        g.fillStyle = gr;
+        g.fillRect(-r, -r, r * 2, r);
+        g.restore();
+      }
+      this.fireSprite = { key, c };
+    }
+    const c = this.fireSprite.c;
+    const still = this.settings.reduceMotion;
+    const flick = still ? 0.85 : 0.78 + 0.14 * Math.sin(now * 11.3) + 0.08 * Math.sin(now * 23.7 + 1.3);
+    const hgt = this.H * (0.25 + 0.5 * this.heat) * (still ? 1 : 1 + 0.05 * Math.sin(now * 7.1));
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    // por cima da pista só um calor suave na base; as chamas fortes ficam nas laterais
+    ctx.globalAlpha = Math.min(1, this.heat * 0.55) * flick;
+    ctx.drawImage(c, -this.W * 0.1, this.H - hgt * 0.7, this.W * 1.2, hgt * 0.7);
+    const sideH = hgt * 1.5;
+    ctx.globalAlpha = Math.min(1, this.heat * 1.2) * flick;
+    ctx.drawImage(c, -this.W * 0.25, this.H - sideH, this.W * 0.5, sideH);
+    ctx.drawImage(c, this.W * 0.75, this.H - sideH, this.W * 0.5, sideH);
+    if (this.heat > 0.4) {
+      const gr = ctx.createRadialGradient(this.cx, this.yPad, 0, this.cx, this.yPad, this.laneW * 2.4);
+      gr.addColorStop(0, hexA(mixHex('#ff9a3c', this.theme.glow, 0.4), Math.min(1, 0.3 * (this.heat - 0.4) * flick)));
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = gr;
+      ctx.fillRect(0, this.yPad - this.laneW * 2.4, this.W, this.laneW * 4.8);
+    }
+    ctx.restore();
+  }
+
+  /** Brasas subindo pela tela; quantidade proporcional à febre. */
+  private drawEmbers(dt: number): void {
+    const ctx = this.ctx;
+    if (!this.settings.reduceMotion && this.heat > 0.15 && this.failT0 < 0) {
+      this.emberAcc += dt * 45 * Math.pow(this.heat, 1.6);
+      while (this.emberAcc >= 1 && this.embers.length < 90) {
+        this.emberAcc -= 1;
+        // a maioria sobe pelas bordas, fora da pista
+        const side = Math.random() < 0.8;
+        const edge = this.W * 0.16;
+        this.embers.push({
+          x: side ? (Math.random() < 0.5 ? Math.random() * edge : this.W - Math.random() * edge) : Math.random() * this.W,
+          y: this.H + 6,
+          vx: (Math.random() - 0.5) * 30,
+          vy: -this.H * (0.18 + Math.random() * 0.35),
+          age: 0,
+          life: 1.4 + Math.random() * 1.6,
+          size: 0.8 + Math.random() * 1.6,
+          ph: Math.random() * 6.28,
+        });
+      }
+    }
+    if (!this.embers.length) return;
+    if (!this.emberSprite) {
+      const s = document.createElement('canvas');
+      s.width = s.height = 32;
+      const g = s.getContext('2d')!;
+      const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+      gr.addColorStop(0, 'rgba(255,240,200,1)');
+      gr.addColorStop(0.18, hexA(mixHex('#ff8a2a', this.theme.glow, 0.3), 0.8));
+      gr.addColorStop(1, 'rgba(255,80,0,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 32, 32);
+      this.emberSprite = s;
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    let w = 0;
+    for (const e of this.embers) {
+      e.age += dt;
+      if (e.age >= e.life) continue;
+      e.x += (e.vx + Math.sin(e.ph + e.age * 3) * 25) * dt;
+      e.y += e.vy * dt;
+      const k = e.age / e.life;
+      ctx.globalAlpha = Math.min(1, (1 - k) * 1.4) * Math.min(1, e.age * 4);
+      const sz = e.size * 4 * (1 - k * 0.5);
+      ctx.drawImage(this.emberSprite, e.x - sz / 2, e.y - sz / 2, sz, sz);
+      this.embers[w++] = e;
+    }
+    this.embers.length = w;
+    ctx.restore();
+  }
+
+  /** Falha: tela escurece em vermelho, campo treme e aparece ERROU. */
+  private drawFail(age: number): void {
+    const ctx = this.ctx;
+    const a = Math.min(1, age / 0.25);
+    ctx.save();
+    const gr = ctx.createRadialGradient(this.cx, this.H * 0.55, this.H * 0.15, this.cx, this.H * 0.55, this.H * 0.8);
+    gr.addColorStop(0, `rgba(20,0,4,${0.35 * a})`);
+    gr.addColorStop(1, `rgba(150,10,30,${0.55 * a})`);
+    ctx.fillStyle = gr;
+    ctx.fillRect(0, 0, this.W, this.H);
+    const pop = age < 0.18 ? 0.7 + (age / 0.18) * 0.45 : 1.15 - Math.min(0.15, (age - 0.18) * 0.6);
+    const shake = this.settings.reduceMotion ? 0 : Math.max(0, 0.35 - age) * 18 * Math.sin(age * 90);
+    ctx.translate(this.cx + shake, this.H * 0.42);
+    ctx.scale(pop, pop);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${font.weight.medium} ${Math.round(this.fieldW * 0.13)}px ${font.family}`;
+    ctx.shadowColor = 'rgba(255,40,70,0.9)';
+    ctx.shadowBlur = 24;
+    ctx.fillStyle = '#ff4d6a';
+    ctx.globalAlpha = a;
+    ctx.fillText(spaced('ERROU'), 0, 0);
+    ctx.shadowBlur = 0;
+    ctx.font = `${font.weight.regular} ${Math.round(this.fieldW * 0.04)}px ${font.family}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.globalAlpha = Math.max(0, Math.min(1, (age - 0.35) / 0.3));
+    ctx.fillText('Fim da partida', 0, this.fieldW * 0.11);
+    ctx.restore();
   }
 
   private drawParticles(dt: number): void {
@@ -899,6 +1062,27 @@ export class Playfield {
     ctx.arc(cx, cy, R * 0.9, 0, Math.PI * 2);
     ctx.fillStyle = '#0b0d12';
     ctx.fill();
+    // capa da música girando dentro do disco, escurecida para o placar continuar legível
+    if (this.cover?.complete && this.cover.naturalWidth) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 0.88, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.translate(cx, cy);
+      if (!this.settings.reduceMotion) ctx.rotate(now * 0.55);
+      const k = R * 0.88;
+      ctx.globalAlpha = 0.55 + this.heat * 0.2;
+      ctx.drawImage(this.cover, -k, -k, k * 2, k * 2);
+      ctx.globalAlpha = 1;
+      ctx.restore();
+      const shade = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R * 0.9);
+      shade.addColorStop(0, 'rgba(8,10,14,0.72)');
+      shade.addColorStop(1, 'rgba(8,10,14,0.45)');
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 0.9, 0, Math.PI * 2);
+      ctx.fillStyle = shade;
+      ctx.fill();
+    }
     // arco do multiplicador: de 163° a 17° (coordenadas de tela), passando por baixo, 146° no total
     ctx.lineCap = 'round';
     ctx.lineWidth = R * 0.07;

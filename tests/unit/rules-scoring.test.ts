@@ -60,12 +60,14 @@ describe('sequência e multiplicador', () => {
     expect(tr.apply('perfect').multiplierBefore).toBe(2);
   });
 
-  it('ÓTIMO e BOM não aumentam nem quebram a sequência', () => {
+  it('ÓTIMO reduz um nível da sequência (esfria) e BOM mantém', () => {
     const tr = new StreakTracker(ext, 'reset');
-    tr.apply('perfectPlus');
-    tr.apply('great');
+    for (let i = 0; i < 60; i++) tr.apply('perfectPlus');
     tr.apply('good');
-    expect(tr.streak).toBe(1);
+    expect(tr.streak).toBe(60);
+    tr.apply('great');
+    expect(tr.streak).toBeLessThan(60);
+    expect(tr.intensity()).toBeLessThan(0.5);
   });
 
   it('erro zera (reset) ou volta um marco (dropLevel)', () => {

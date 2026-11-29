@@ -1953,6 +1953,26 @@ input[type='range']::-moz-range-thumb {
   cursor: pointer;
 }
 
+.pick--cover {
+  min-height: 72px;
+  border-style: solid;
+  border-color: var(--c-line-strong);
+  background: var(--c-surface);
+  font-size: var(--fs-sm);
+}
+
+.pick__cover {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+  animation: disc-spin 8s linear infinite;
+}
+
+.upload__hint {
+  font-size: var(--fs-xs);
+}
+
 .pick.is-busy {
   opacity: 0.6;
   pointer-events: none;
@@ -2148,4 +2168,15 @@ input[type='range']::-moz-range-thumb {
 
 .audit__help {
   font-size: var(--fs-xs);
+}
+
+.results__failed {
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 77, 106, 0.14);
+  color: #ff8fa3;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.04em;
 }

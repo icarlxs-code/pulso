@@ -1,7 +1,7 @@
 {
   "constante": {
     "kindAccuracy": 0.963,
-    "ms": 309,
+    "ms": 326,
     "bpmTrue": 120,
     "bpmDetected": 120,
     "tempoChanges": 0,
@@ -29,7 +29,7 @@
   },
   "acelerando": {
     "kindAccuracy": 0.949,
-    "ms": 310,
+    "ms": 321,
     "bpmTrue": 96,
     "bpmDetected": 96.1,
     "tempoChanges": 61,
@@ -85,7 +85,7 @@
   },
   "pausas": {
     "kindAccuracy": 0.87,
-    "ms": 295,
+    "ms": 298,
     "bpmTrue": 110,
     "bpmDetected": 110,
     "tempoChanges": 0,
@@ -113,7 +113,7 @@
   },
   "sincope": {
     "kindAccuracy": 0.976,
-    "ms": 319,
+    "ms": 320,
     "bpmTrue": 100,
     "bpmDetected": 100,
     "tempoChanges": 0,
@@ -169,7 +169,7 @@
   },
   "agudos": {
     "kindAccuracy": 0.995,
-    "ms": 251,
+    "ms": 252,
     "bpmTrue": 118,
     "bpmDetected": 118,
     "tempoChanges": 0,
@@ -197,7 +197,7 @@
   },
   "graves": {
     "kindAccuracy": 1,
-    "ms": 269,
+    "ms": 271,
     "bpmTrue": 90,
     "bpmDetected": 90,
     "tempoChanges": 0,
@@ -225,7 +225,7 @@
   },
   "rapidos": {
     "kindAccuracy": 1,
-    "ms": 238,
+    "ms": 240,
     "bpmTrue": 170,
     "bpmDetected": 170,
     "tempoChanges": 0,
@@ -253,7 +253,7 @@
   },
   "melodia": {
     "kindAccuracy": 0.878,
-    "ms": 269,
+    "ms": 272,
     "bpmTrue": 84,
     "bpmDetected": 84,
     "tempoChanges": 0,

@@ -71,6 +71,11 @@ export function Results({ data }: { data: ResultsData }) {
       <h1 className="results__title">{song.title}</h1>
       <div className="results__artist">{song.artist}</div>
       <DifficultyBadge d={difficulty} />
+      {!stats.completed && (
+        <p className="results__failed" role="status">
+          Partida encerrada no erro · {Math.round((stats.judgedUnits / Math.max(1, stats.totalUnits)) * 100)}% da música
+        </p>
+      )}
 
       <div className="results__disc">
         <svg viewBox="0 0 200 200" aria-hidden="true">

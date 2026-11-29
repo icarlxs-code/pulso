@@ -280,3 +280,39 @@ describe('partida automática (determinismo)', () => {
     expect(s.score).toBeLessThan(DIFFICULTY_RULES.hard.displayMax);
   });
 });
+
+describe('falha (como no original: um erro encerra a partida)', () => {
+  const notes: RawNote[] = [
+    { b: 0, l: 0, k: 'tap' },
+    { b: 2, l: 1, k: 'tap' },
+    { b: 4, l: 2, k: 'tap' },
+  ];
+  it('deixar a nota passar encerra a partida', () => {
+    const s = new GameSession(makeChart(notes), { failOnMiss: true });
+    s.pointerDown(1, 1.0, 0);
+    s.pointerUp(1, 1.05, 0);
+    s.update(3);
+    expect(s.failed).toBe(true);
+    expect(s.ended).toBe(true);
+    expect(s.drainEvents().some((e) => e.type === 'fail')).toBe(true);
+    // depois da falha nada mais é julgado
+    s.pointerDown(2, 3.0, 2);
+    expect(s.stats().counts.perfectPlus).toBe(1);
+  });
+  it('tocar a pista errada no momento da nota é erro', () => {
+    const s = new GameSession(makeChart(notes), { failOnMiss: true });
+    s.pointerDown(1, 1.0, 2); // nota está na pista 0
+    expect(s.failed).toBe(true);
+  });
+  it('toque solto sem nota por perto não falha', () => {
+    const s = new GameSession(makeChart(notes), { failOnMiss: true });
+    s.pointerDown(1, 1.5, 2);
+    expect(s.failed).toBe(false);
+  });
+  it('sem falha (tutorial), a música segue', () => {
+    const s = new GameSession(makeChart(notes));
+    s.update(10);
+    expect(s.failed).toBe(false);
+    expect(s.completed).toBe(true);
+  });
+});

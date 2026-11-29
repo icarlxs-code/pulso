@@ -102,6 +102,21 @@ export class AudioEngine {
     return this.ctx;
   }
 
+  /** Fade da música (0..1) sem mexer no volume escolhido pelo jogador. */
+  setMusicFade(level: number, seconds = 0): void {
+    if (!this.ctx) return;
+    this.musicFade = level;
+    const g = this.buses.music.gain;
+    const t = this.ctx.currentTime;
+    const target = (this.volumes.music ** 1.6) * level;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    if (seconds > 0) g.linearRampToValueAtTime(target, t + seconds);
+    else g.setValueAtTime(target, t);
+  }
+
+  private musicFade = 1;
+
   setVolumes(v: Partial<Record<Bus, number>>): void {
     this.volumes = { ...this.volumes, ...v };
     this.applyVolumes();
@@ -111,7 +126,7 @@ export class AudioEngine {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     for (const b of ['music', 'sfx', 'ui'] as Bus[]) {
-      this.buses[b].gain.setTargetAtTime(this.volumes[b] ** 1.6, t, 0.02);
+      this.buses[b].gain.setTargetAtTime(this.volumes[b] ** 1.6 * (b === 'music' ? this.musicFade : 1), t, 0.02);
     }
   }
 

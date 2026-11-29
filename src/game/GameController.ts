@@ -68,6 +68,7 @@ export class GameController {
   private lastSongT = 0;
   // relógio suavizado só para o desenho (o julgamento usa o carimbo do toque no tempo do áudio)
   private clock = new RenderClock();
+  private failT: number | null = null;
   /** Registro por nota da última partida (para a auditoria): instante esperado, real e diferença. */
   readonly hitLog: { id: string; expected: number; actual: number; deltaMs: number; judgment: string; part: string }[] = [];
   // resolução adaptativa: mede o intervalo entre quadros e baixa a densidade se não sustentar 60 fps
@@ -182,8 +183,10 @@ export class GameController {
   async start(): Promise<void> {
     if (!this.chart || this.phase !== 'ready') return;
     await this.audio.ensure();
-    this.session = new GameSession(this.chart);
+    // como no original: um erro encerra a partida (o tutorial e a demonstração não falham)
+    this.session = new GameSession(this.chart, { failOnMiss: !this.setup.tutorial && !this.setup.autoplay });
     this.renderer.resetEffects();
+    this.audio.setMusicFade(1);
     this.autoInputs = this.setup.autoplay ? buildAutoplay(this.chart) : [];
     this.autoIdx = 0;
     this.hinted.clear();
@@ -191,6 +194,7 @@ export class GameController {
     this.input.setEnabled(!this.setup.autoplay);
     this.audio.onEnded(() => this.onAudioEnded());
     this.clock.reset();
+    this.failT = null;
     this.hitLog.length = 0;
     this.audio.onInterrupt(() => this.pause());
     this.audio.play(0);
@@ -290,13 +294,15 @@ export class GameController {
       // tempo do áudio (cru) para o julgamento; tempo suavizado só para o desenho
       const raw = this.audio.isPlaying ? this.audio.songTime() : s.endTime + 1;
       t = this.audio.isPlaying ? this.clock.tick(raw, performance.now()) : raw;
+      // na falha o campo congela no instante do erro
+      if (s.failed) t = this.failT ??= t;
       this.lastSongT = raw;
       if (this.setup.autoplay && this.phase === 'playing') this.autoIdx = feedAutoplay(s, this.autoInputs, this.autoIdx, raw);
       else s.update(raw);
       const ev = s.drainEvents();
       if (ev.length) this.handleEvents(ev, now);
       if (this.setup.tutorial) this.tutorialHints(t);
-      if (s.completed && this.phase === 'playing') this.finish();
+      if ((s.completed || s.failed) && this.phase === 'playing') this.finish();
     } else if (s && (this.phase === 'paused' || this.phase === 'countdown')) {
       t = this.audio.songTime();
     }
@@ -356,6 +362,12 @@ export class GameController {
     this.setPhase('finishing');
     this.input.setEnabled(false);
     const s = this.session!;
+    if (s.failed) {
+      // a música some em meio segundo, o campo mostra ERROU e vai para o resultado
+      this.audio.setMusicFade(0, 0.5);
+      this.audio.playSfx('miss', 'sfx');
+      if (this.setup.settings.haptics) navigator.vibrate?.([40, 60, 40]);
+    }
     const info: FinishInfo = {
       stats: s.stats(),
       chartVersion: this.chart!.version,
@@ -366,7 +378,7 @@ export class GameController {
     this.finishTimer = window.setTimeout(() => {
       this.setPhase('finished');
       this.cb.onFinish(info);
-    }, this.setup.settings.reduceMotion ? 900 : 2300);
+    }, s.failed ? 1600 : this.setup.settings.reduceMotion ? 900 : 2300);
   }
 
   /** Ganchos para testes de interface (usados só em desenvolvimento, via window.__pulso). */

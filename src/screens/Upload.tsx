@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { back, navigate } from '../app/nav';
 import { addUserSong, audio } from '../app/store';
+import type { UserSongRecord } from '../data/storage/storage';
 import type { RawChart } from '../game/engine/chart';
 import type { Difficulty } from '../game/engine/types';
 import { Button, ScreenHeader } from '../ui/components';
@@ -56,8 +57,88 @@ function makeCover(peaks: Float32Array, hue: number): string {
   return c.toDataURL('image/webp', 0.85);
 }
 
+const isVideo = (f: File) => f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv|3gp)$/i.test(f.name);
+
+/** Áudio decodificado → WAV 16 bits (usado quando a fonte é um vídeo: guarda só o som, não o vídeo). */
+function encodeWav(buf: AudioBuffer): Blob {
+  const ch = Math.min(2, buf.numberOfChannels), sr = buf.sampleRate, n = buf.length;
+  const out = new DataView(new ArrayBuffer(44 + n * ch * 2));
+  const str = (o: number, s: string) => { for (let i = 0; i < s.length; i++) out.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); out.setUint32(4, 36 + n * ch * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, ch, true);
+  out.setUint32(24, sr, true); out.setUint32(28, sr * ch * 2, true); out.setUint16(32, ch * 2, true); out.setUint16(34, 16, true);
+  str(36, 'data'); out.setUint32(40, n * ch * 2, true);
+  const data = Array.from({ length: ch }, (_, c) => buf.getChannelData(c));
+  let o = 44;
+  for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) {
+    const v = Math.max(-1, Math.min(1, data[c][i]));
+    out.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+    o += 2;
+  }
+  return new Blob([out.buffer], { type: 'audio/wav' });
+}
+
+/** Imagem quadrada 512 px (recorte central) em WebP. */
+function squareCover(src: CanvasImageSource, w: number, h: number): string {
+  const S = 512, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const k = Math.min(w, h);
+  c.getContext('2d')!.drawImage(src, (w - k) / 2, (h - k) / 2, k, k, 0, 0, S, S);
+  return c.toDataURL('image/webp', 0.88);
+}
+
+async function coverFromImage(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return squareCover(img, img.naturalWidth, img.naturalHeight);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Quadro do vídeo (a 30% da duração) como capa. */
+async function coverFromVideo(file: File): Promise<string | null> {
+  const url = URL.createObjectURL(file);
+  try {
+    const v = document.createElement('video');
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = 'auto';
+    v.src = url;
+    await new Promise<void>((res, rej) => { v.onloadedmetadata = () => res(); v.onerror = () => rej(new Error('vídeo')); });
+    if (!v.videoWidth) return null;
+    v.currentTime = Math.min(v.duration * 0.3, 30);
+    await new Promise<void>((res) => { v.onseeked = () => res(); setTimeout(res, 3000); });
+    return squareCover(v, v.videoWidth, v.videoHeight);
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /** Envio de música: decodifica, analisa no Web Worker mostrando as notas ao vivo e salva no aparelho. */
 export function Upload() {
+  const [coverPick, setCoverPick] = useState<string | null>(null);
+  const coverRef = useRef<string | null>(null);
+  const savedRef = useRef<UserSongRecord | null>(null);
+  const chooseCover = async (f: File) => {
+    try {
+      const url = await coverFromImage(f);
+      coverRef.current = url;
+      setCoverPick(url);
+      // música já salva: troca a capa dela
+      if (savedRef.current) {
+        savedRef.current = { ...savedRef.current, cover: url };
+        await addUserSong(savedRef.current);
+      }
+    } catch {
+      setError('Não foi possível abrir essa imagem.');
+    }
+  };
   const [phase, setPhase] = useState<Phase>('idle');
   const [stage, setStage] = useState('');
   const [progress, setProgress] = useState(0);
@@ -125,7 +206,8 @@ export function Upload() {
     onsetsRef.current = [];
     progRef.current = 0;
     setPhase('decoding');
-    setStage('Abrindo a música…');
+    setStage(isVideo(file) ? 'Tirando o áudio do vídeo…' : 'Abrindo a música…');
+    savedRef.current = null;
     setProgress(0.02);
     try {
       const ctx = await audio.ensure();
@@ -134,7 +216,11 @@ export function Upload() {
       try {
         buf = await ctx.decodeAudioData(bytes.slice(0));
       } catch {
-        throw new Error('Este formato de áudio não abriu neste aparelho. Tente MP3, M4A ou WAV.');
+        throw new Error(
+          isVideo(file)
+            ? 'Não foi possível tirar o áudio deste vídeo neste aparelho. Tente um MP4 (H.264/AAC).'
+            : 'Este formato de áudio não abriu neste aparelho. Tente MP3, M4A ou WAV.',
+        );
       }
       if (buf.duration < 20) throw new Error('A música precisa ter pelo menos 20 segundos.');
       const n = buf.length;
@@ -205,7 +291,14 @@ export function Upload() {
         license: { status: 'uso pessoal', type: 'Arquivo do próprio jogador', notes: 'Fica só neste aparelho.' },
         credits: 'Arquivo do jogador',
       };
-      await addUserSong({ id, meta, audio: file, charts: done.charts, cover: makeCover(peaks, hue), createdAt: Date.now() });
+      // capa: a escolhida pelo jogador; senão um quadro do vídeo; senão a gerada a partir da onda
+      const cover = coverRef.current ?? (isVideo(file) ? await coverFromVideo(file) : null) ?? makeCover(peaks, hue);
+      // de vídeo, guarda só o som (WAV), não o vídeo inteiro
+      const audioBlob = isVideo(file) ? encodeWav(buf) : file;
+      const rec: UserSongRecord = { id, meta, audio: audioBlob, charts: done.charts, cover, createdAt: Date.now() };
+      await addUserSong(rec);
+      savedRef.current = rec;
+      if (!coverRef.current) setCoverPick(cover);
       setResult({ id, bpm: a.bpm, counts, steady: a.steady });
       setProgress(1);
       setPhase('done');
@@ -227,7 +320,7 @@ export function Upload() {
         <input
           id="upload-file"
           type="file"
-          accept="audio/*,video/mp4,.mp3,.m4a,.wav,.ogg,.aac,.flac"
+          accept="audio/*,video/*,.mp3,.m4a,.wav,.ogg,.aac,.flac,.mp4,.mov,.webm"
           disabled={busy}
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -236,8 +329,26 @@ export function Upload() {
           }}
         />
         <Icon name="music" size={28} />
-        <span>{busy ? 'Analisando…' : phase === 'done' ? 'Enviar outra música' : 'Escolher música'}</span>
+        <span>{busy ? 'Analisando…' : phase === 'done' ? 'Enviar outra música' : 'Escolher música ou vídeo'}</span>
       </label>
+      <label className="pick pick--cover">
+        <input
+          id="upload-cover"
+          type="file"
+          accept="image/*"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void chooseCover(f);
+          }}
+        />
+        {coverPick ? <img className="pick__cover" src={coverPick} alt="" /> : <Icon name="sparkle" size={24} />}
+        <span>{coverPick ? 'Trocar a capa' : 'Capa da música (opcional)'}</span>
+      </label>
+      <p className="prose upload__hint">
+        Aceita áudio (MP3, M4A, WAV…) ou vídeo (MP4, MOV, WEBM): do vídeo o Pulso tira só o som. As batidas e as notas
+        são encontradas sozinhas, sem você marcar nada. A capa gira no disco do placar durante a partida.
+      </p>
 
       {(phase !== 'idle' || name) && (
         <section className="analysis card" aria-live="polite">

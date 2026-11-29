@@ -89,10 +89,12 @@ export const JUDGMENT_ACCURACY: Record<Judgment, number> = {
 };
 
 /** Efeito de cada categoria na sequência. [APK: só APLUS e A alimentam a sequência] */
-export const STREAK_EFFECT: Record<Judgment, 'inc' | 'keep' | 'break'> = {
+// Só PERFEITO+ e PERFEITO alimentam a sequência; ÓTIMO reduz um nível (ReduceStreak no APK), e o fundo
+// "esfria" aos poucos; ERROU encerra a partida (exceto no tutorial).
+export const STREAK_EFFECT: Record<Judgment, 'inc' | 'keep' | 'reduce' | 'break'> = {
   perfectPlus: 'inc',
   perfect: 'inc',
-  great: 'keep',
+  great: 'reduce',
   good: 'keep',
   miss: 'break',
 };
