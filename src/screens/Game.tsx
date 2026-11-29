@@ -52,6 +52,7 @@ export function Game({
   const [hint, setHint] = useState<string | null>(null);
   const [confirmQuit, setConfirmQuit] = useState(false);
   const [loadStatus, setLoadStatus] = useState<string | null>(null);
+  const [readyThumbs, setReadyThumbs] = useState<[boolean, boolean]>([false, false]);
   const [attempt, setAttempt] = useState(0);
   const song = useApp((s) => s.catalog.find((x) => x.id === songId));
   const record = useApp((s) => s.progress.records[songId]?.[difficulty]);
@@ -106,6 +107,7 @@ export function Game({
       {
         onPhase: setPhase,
         onLoadStatus: setLoadStatus,
+        onReadyFingers: (l, r) => setReadyThumbs([l, r]),
         onCountdown: setCount,
         onError: (msg, retry) => setError({ msg, retry }),
         onFinish: (info) => void finish(info),
@@ -250,12 +252,12 @@ export function Game({
               </div>
             </div>
             <div className="thumbs" aria-hidden="true">
-              <span />
-              <span />
+              <span className={readyThumbs[0] ? 'is-on' : ''} />
+              <span className={readyThumbs[1] ? 'is-on' : ''} />
             </div>
             <div className="ready__cta">
-              <strong>TOQUE PARA COMEÇAR</strong>
-              <span>Use os dois polegares</span>
+              <strong>{readyThumbs[0] !== readyThumbs[1] ? (readyThumbs[0] ? 'AGORA O POLEGAR DIREITO' : 'AGORA O POLEGAR ESQUERDO') : 'TOQUE OS DOIS BLOCOS'}</strong>
+              <span>Um polegar em cada bloco, ao mesmo tempo, para começar</span>
             </div>
           </div>
         )}

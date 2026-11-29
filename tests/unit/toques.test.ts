@@ -136,11 +136,33 @@ describe('nota longa', () => {
     expect(tail && tail.type === 'judge' && tail.judgment).not.toBe('miss');
   });
 
-  it('nota longa com seta: segurar até o fim sem deslizar não encerra a partida', () => {
+  it('nota longa com seta: segurar até o fim sem deslizar é erro; segurar e deslizar acerta', () => {
     const s = new GameSession(makeChart([{ b: 0, l: 1, k: 'hold', e: 2, d: 'up' }]), { failOnMiss: true });
     s.pointerDown(1, at(0), 1);
     s.update(at(2) + 1);
-    expect(s.failed).toBe(false);
+    expect(s.failed).toBe(true);
+    const ok = new GameSession(makeChart([{ b: 0, l: 1, k: 'hold', e: 2, d: 'up' }]), { failOnMiss: true });
+    ok.pointerDown(1, at(0), 1);
+    ok.update(at(2) - 0.01);
+    ok.flick(1, at(2), 92);
+    expect(ok.failed).toBe(false);
+    expect(ok.states[0].tailJudgment).toBe('perfectPlus');
+  });
+
+  it('nota longa em curva: segurar parado sem ir para a outra pista é erro; acompanhar acerta', () => {
+    const notes = [{ b: 0, l: 0 as const, k: 'hold' as const, e: 4, p: [[1, 0], [3, 1]] as [number, number][] }];
+    const parado = new GameSession(makeChart(notes), { failOnMiss: true });
+    parado.pointerDown(1, at(0), 0);
+    for (let b = 0; b <= 4.2; b += 0.05) parado.update(at(b));
+    expect(parado.failed).toBe(true);
+    const segue = new GameSession(makeChart(notes), { failOnMiss: true });
+    segue.pointerDown(1, at(0), 0);
+    for (let b = 0; b <= 4.2; b += 0.05) {
+      segue.pointerMove(1, at(b), b <= 1 ? 0 : b >= 3 ? 1 : (b - 1) / 2);
+      segue.update(at(b));
+    }
+    expect(segue.failed).toBe(false);
+    expect(segue.states[0].tailJudgment).toBe('perfectPlus');
   });
 
   it('dois dedos: cada um segura a sua nota longa e solta na hora certa', () => {

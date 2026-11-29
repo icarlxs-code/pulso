@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { analyze } from '../../src/analysis/analyzer';
-import { generateChart, VOZ } from '../../src/analysis/generate';
+import { DENSIDADE, generateChart, VOZ } from '../../src/analysis/generate';
 import { mergeMotor, type MotorAnalise } from '../../src/analysis/motor';
 import { PESOS } from '../../src/analysis/pesos';
 
@@ -18,6 +18,7 @@ if (!audio || !motorPath || !out) {
 // pesos do motor de decisão de outro arquivo (validação: treina sem a música e testa nela)
 if (process.env.PESOS) Object.assign(PESOS, JSON.parse(readFileSync(process.env.PESOS, 'utf8')));
 if (process.env.VOZ_BONUS) VOZ.bonus = Number(process.env.VOZ_BONUS);
+if (process.env.DENSIDADE) DENSIDADE.escala = Number(process.env.DENSIDADE);
 if (process.env.VOZ_SHARE) VOZ.share = Number(process.env.VOZ_SHARE);
 const SR = 44100;
 const buf = execFileSync('ffmpeg', ['-v', 'error', '-i', audio, '-vn', '-ac', '1', '-ar', String(SR), '-f', 'f32le', '-'], { maxBuffer: 1 << 30 });
@@ -51,6 +52,8 @@ writeFileSync(
     viradas: motor.viradas,
     pausasVoz: motor.pausasVoz,
     sequencias: motor.sequencias,
+    estilo: (motor as unknown as { estilo?: unknown }).estilo ?? null,
+    energiaFaixas: (motor as unknown as { energiaFaixas?: unknown }).energiaFaixas ?? null,
     // de que faixa veio cada ataque usado pelo gerador (relatório de qualidade)
     fontes: a.onsets.map((o) => [Math.round(o.t * 1e5) / 1e5, o.source ?? 'mix']),
   }),

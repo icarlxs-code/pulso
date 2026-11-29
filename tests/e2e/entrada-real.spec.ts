@@ -8,7 +8,7 @@ test('toques, holds e swipes por eventos de ponteiro reais são julgados correta
   await page.getByRole('button', { name: 'Coleção' }).click();
   await page.getByRole('button', { name: /Primeiro Pulso/ }).click();
   await page.getByRole('button', { name: 'Jogar' }).click();
-  await expect(page.getByText('TOQUE PARA COMEÇAR')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('TOQUE OS DOIS BLOCOS')).toBeVisible({ timeout: 30_000 });
   // tocar para começar (toque real no canvas)
   await page.locator('canvas[role=img]').click({ position: { x: 60, y: 600 } });
   await expect(page.getByRole('button', { name: 'Pausar' })).toBeVisible();

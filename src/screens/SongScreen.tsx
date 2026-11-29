@@ -73,7 +73,7 @@ export function SongScreen({ songId }: { songId: string }) {
           <h2 className="detail__title">{song.title}</h2>
           <div className="detail__artist">{song.artist}</div>
           <div className="detail__facts">
-            <span>{song.genre}</span>
+            <span>{song.estilo && song.estilo.confianca >= 0.25 ? song.estilo.nome : song.genre}</span>
             <span>{song.bpm} BPM</span>
             <span>{fmtTime(song.duration)}</span>
           </div>
@@ -82,6 +82,11 @@ export function SongScreen({ songId }: { songId: string }) {
       <p className="prose" style={{ marginTop: 'var(--s-4)' }}>
         {song.description}
       </p>
+      {song.instrumentos?.length ? (
+        <p className="prose" style={{ marginTop: 0 }}>
+          <strong>Instrumentos:</strong> {song.instrumentos.join(', ')}
+        </p>
+      ) : null}
 
       {sLock.locked ? (
         <p className="banner" role="status">

@@ -159,9 +159,9 @@ describe('hold', () => {
     const parado = session(notes);
     parado.pointerDown(1, at(0), 0);
     for (let b = 0; b <= 4; b += 0.1) parado.update(at(b)); // dedo fica na pista 0
-    // não acompanhou: a nota termina ali, como se tivesse soltado cedo (sem a pontuação completa, sem erro)
-    expect(parado.states[0].status).toBe('done');
-    expect(parado.states[0].tailJudgment).toBe('good');
+    // não levou o dedo para a outra pista: a nota em curva não foi feita (erro no fim da nota)
+    expect(parado.states[0].status).toBe('broken');
+    expect(parado.states[0].tailJudgment).toBe('miss');
     expect(parado.score).toBeLessThan(ok.score);
   });
 
@@ -176,7 +176,8 @@ describe('hold', () => {
     semSwipe.pointerDown(1, at(0), 2);
     semSwipe.update(at(2));
     semSwipe.pointerUp(1, at(2), 2);
-    expect(judges(semSwipe.drainEvents())).toEqual(['head:perfectPlus', 'tail:great']);
+    // só segurou, sem deslizar no fim: a nota não foi feita
+    expect(judges(semSwipe.drainEvents())).toEqual(['head:perfectPlus', 'tail:miss']);
   });
 
   it('cabeça perdida perde o hold inteiro (duas unidades)', () => {

@@ -8,7 +8,7 @@ test('pausar e retomar não desloca a música nem faz o relógio voltar', async 
   await page.getByRole('button', { name: 'Coleção' }).click();
   await page.getByRole('button', { name: /Primeiro Pulso/ }).click();
   await page.getByRole('button', { name: 'Jogar' }).click();
-  await expect(page.getByText('TOQUE PARA COMEÇAR')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('TOQUE OS DOIS BLOCOS')).toBeVisible({ timeout: 30_000 });
 
   const r = await page.evaluate(async () => {
     const w = (ms: number) => new Promise((res) => setTimeout(res, ms));

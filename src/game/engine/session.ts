@@ -86,6 +86,8 @@ const CARRY_S = 0.8;
 
 /** Distância máxima (em pistas) entre o dedo e o caminho do hold. */
 const HOLD_TOLERANCE = 1.0;
+/** Nota longa em curva: o dedo precisa acompanhar o caminho (até 0,6 pista de distância). */
+const CURVE_TOLERANCE = 0.6;
 /** Tempo fora do caminho antes de soltar o hold (s). */
 const HOLD_OFF_PATH_GRACE = 0.25;
 /**
@@ -604,8 +606,9 @@ export class GameSession {
     // cedo, menor o julgamento do fim e menos batidas de hold pontuam
     const lenient = remaining <= Math.max(HOLD_EARLY_MIN_S, dur * HOLD_EARLY_FRACTION) || remaining > 0;
     if (note.endDir) {
-      // Soltou sem deslizar: perto do fim vale ÓTIMO; um pouco antes vale BOM.
-      j = -deltaMs <= w.great ? 'great' : lenient ? 'good' : 'miss';
+      // Soltou sem deslizar: o gesto da nota é segurar E deslizar no fim; sem o arrasto, a nota não foi feita.
+      // (Um arrasto ao soltar é reconhecido antes da soltura e termina a nota pelo caminho do arrasto.)
+      j = 'miss';
     } else if (deltaMs >= -w.perfectPlus) {
       j = 'perfectPlus';
     } else {
@@ -723,12 +726,15 @@ export class GameSession {
       if (bound) {
         const p = this.pointers.get(st.pointerId);
         if (p) {
-          const off = Math.abs(p.laneX - holdXAt(note, Math.min(t, note.end)));
-          if (off > HOLD_TOLERANCE) {
+          const curve = note.path.some((q) => Math.abs(q.x - note.lane) > 0.01);
+          const off = Math.abs(Math.max(-0.4, Math.min(2.4, p.laneX)) - holdXAt(note, Math.min(t, note.end)));
+          if (off > (curve ? CURVE_TOLERANCE : HOLD_TOLERANCE)) {
             if (st.offPathSince < 0) st.offPathSince = t;
             else if (t - st.offPathSince > HOLD_OFF_PATH_GRACE) {
-              // saiu do caminho: vale como soltar antes do fim (nunca é erro depois de acertar a cabeça)
-              this.releaseHold(hi, st.offPathSince);
+              // nota longa em curva: quem não leva o dedo para a outra pista não fez a nota (erro);
+              // reta: saiu do caminho vale como soltar antes do fim
+              if (curve) this.finishHold(hi, t, 'miss', 0);
+              else this.releaseHold(hi, st.offPathSince);
               continue;
             }
           } else st.offPathSince = -1;
@@ -741,8 +747,8 @@ export class GameSession {
       if (!note.endDir && t >= note.end && bound) {
         this.finishHold(hi, Math.min(t, note.end), 'perfectPlus', 0);
       } else if (note.endDir && (t - note.end) * 1000 > this.windows.flick.good) {
-        // segurou até o fim mas não deslizou: vale como soltar no fim sem a seta (ÓTIMO), sem erro
-        this.finishHold(hi, t, bound ? 'great' : 'good', 0);
+        // nota longa com seta: segurar até o fim sem deslizar não faz a nota (o gesto é segurar E deslizar)
+        this.finishHold(hi, t, 'miss', 0);
       }
     }
 

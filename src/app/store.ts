@@ -80,6 +80,14 @@ export async function boot(): Promise<void> {
   }
   await storage.set('schemaVersion', SCHEMA_VERSION);
   if (!(await storage.get('profile'))) await storage.set('profile', profile);
+  // correção de sincronia (2): a versão anterior do ajuste automático movia só o som e podia atrasar as teclas
+  // em relação à música, cada vez mais. Quem nunca calibrou à mão volta ao zero (o jogo reaprende aos poucos);
+  // quem calibrou mantém a calibração manual, com a imagem acompanhando o som.
+  if ((settings.syncFix ?? 0) < 2) {
+    if (!profile.calibrated) settings = { ...settings, offsetMs: 0, visualOffsetMs: 0, calibrations: {} };
+    settings = { ...settings, autoOffsetMs: 0, syncFix: 2 };
+    await storage.set('settings', settings);
+  }
   applyMotionClass(settings.reduceMotion);
   setState({ storageKind: storage.kind, profile, settings, progress });
   await refreshCatalog();
@@ -313,9 +321,14 @@ export function syncCalibrationForRoute(): void {
  */
 export async function autoCalibrateFromMatch(tapDeltasMs: number[]): Promise<number> {
   if (state.settings.autoCalibrate === false) return 0;
-  const d = autoAdjust(tapDeltasMs);
+  // o ajuste é limitado (±60 ms no total): um jeito de tocar não pode empurrar a calibração sem fim
+  const acc = state.settings.autoOffsetMs ?? 0;
+  const d = Math.max(-60 - acc, Math.min(60 - acc, autoAdjust(tapDeltasMs)));
   if (!d) return 0;
   const offsetMs = Math.max(-300, Math.min(500, state.settings.offsetMs + d));
+  // o desvio dos toques é do jogador (reação + toque), não do som: move o julgamento e a imagem juntos, para
+  // as teclas continuarem chegando na linha exatamente quando o som toca
+  const visualOffsetMs = Math.max(-300, Math.min(500, (state.settings.visualOffsetMs ?? 0) + d));
   const calibrations = { ...(state.settings.calibrations ?? {}) };
   if (audio.context) {
     const { key, label } = audioRouteKey();
@@ -324,11 +337,11 @@ export async function autoCalibrateFromMatch(tapDeltasMs: number[]): Promise<num
     calibrations[key] = {
       key, label, at: Date.now(), outputLatencyMs: r.outputMs, baseLatencyMs: r.baseMs,
       audioTapMs: offsetMs, audioSpreadMs: prev?.audioSpreadMs ?? null,
-      visualTapMs: prev?.visualTapMs ?? state.settings.visualOffsetMs, visualSpreadMs: prev?.visualSpreadMs ?? null,
+      visualTapMs: visualOffsetMs, visualSpreadMs: prev?.visualSpreadMs ?? null,
       samples: (prev?.samples ?? 0) + tapDeltasMs.length,
     };
   }
-  await updateSettings({ offsetMs, calibrations });
+  await updateSettings({ offsetMs, visualOffsetMs, calibrations, autoOffsetMs: acc + d });
   return d;
 }
 

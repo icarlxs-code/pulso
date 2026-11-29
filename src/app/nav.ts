@@ -58,10 +58,22 @@ function ghost(dir: 'forward' | 'back' | 'none'): void {
   window.setTimeout(() => g.remove(), 420);
 }
 
+type RouteChange = (from: Route, to: Route, dir: 'forward' | 'back' | 'none') => void;
+const changeListeners = new Set<RouteChange>();
+
+/** Avisado a cada troca de tela (o som de transição fica fora daqui, sem prender a navegação ao áudio). */
+export function onRouteChange(fn: RouteChange): () => void {
+  changeListeners.add(fn);
+  return () => changeListeners.delete(fn);
+}
+
 function emit(next: NavState): void {
-  if (next.stack[next.stack.length - 1] !== nav.stack[nav.stack.length - 1]) ghost(next.dir);
+  const from = nav.stack[nav.stack.length - 1];
+  const to = next.stack[next.stack.length - 1];
+  if (to !== from) ghost(next.dir);
   nav = next;
   for (const l of listeners) l();
+  if (to !== from) for (const fn of changeListeners) fn(from, to, next.dir);
 }
 
 export function useNav(): NavState {

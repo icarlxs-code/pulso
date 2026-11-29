@@ -2,6 +2,7 @@
 // de vida (tocar para começar, pausa, retomada com contagem, perda de foco, fim) e entrega o resultado.
 import { audioUrl, coverUrl, loadChart, loadImage, type SongMeta } from '../data/catalog';
 import { AudioEngine, AudioLoadError } from './audio/AudioEngine';
+import { multRate } from './audio/sfx';
 import { buildAutoplay, feedAutoplay, type ScheduledInput } from './engine/autoplay';
 import { parseChart, type RawChart } from './engine/chart';
 import { GameSession, type GameEvent } from './engine/session';
@@ -60,6 +61,8 @@ export interface FinishInfo {
 
 export interface GameCallbacks {
   onPhase(phase: GamePhase): void;
+  /** Quais blocos de início estão com um polegar (para mostrar o que falta). */
+  onReadyFingers?(left: boolean, right: boolean): void;
   /** Texto de andamento do carregamento (ex.: refazendo as notas). */
   onLoadStatus?(text: string | null): void;
   onCountdown?(n: number): void;
@@ -81,6 +84,8 @@ export class GameController {
   private bands = new Float32Array(4);
   private countdownTimer = 0;
   private finishTimer = 0;
+  /** O som de MÚSICA COMPLETA já tocou nesta partida. */
+  private completeSfx = false;
   private ro: ResizeObserver | null = null;
   private destroyed = false;
   private hinted = new Set<string>();
@@ -134,13 +139,19 @@ export class GameController {
     this.input = new InputController(canvas, {
       toSongTime: (ts) => this.audio.eventSongTime(ts),
       laneXAt: (x, y) => this.renderer.laneXAt(x, y),
-      // limiar do arrasto mais curto: um polegar rápido percorre pouco; arrastos que sobram de outro gesto
-      // não erram notas (a sessão só pune direção errada quando o dedo encostou na nota de arrastar)
-      flickDistance: () => Math.max(18, this.renderer.laneWidth * 0.18),
-      onAnyDown: () => this.handleAnyDown(),
+      // limiar do arrasto: ~1/4 da largura da pista, percorrido depressa (um toque com o polegar rolando não
+      // vira arrasto; um arrasto de verdade passa disso com folga)
+      flickDistance: () => Math.max(26, this.renderer.laneWidth * 0.26),
+      onAnyDown: (id, laneX, kind) => this.handleAnyDown(id, laneX, kind),
       onPress: (id, laneX) => this.renderer.press(id, laneX, performance.now() / 1000),
       onMoveLane: (id, laneX) => this.renderer.movePress(id, laneX),
-      onRelease: (id) => this.renderer.release(id, performance.now() / 1000),
+      onRelease: (id) => {
+        if (this.readyFingers.delete(id) && this.phase === 'ready') {
+          const sides = new Set(this.readyFingers.values());
+          this.cb.onReadyFingers?.(sides.has(0), sides.has(2));
+        }
+        this.renderer.release(id, performance.now() / 1000);
+      },
       haptics: () => this.setup.settings.haptics,
     });
   }
@@ -193,6 +204,8 @@ export class GameController {
         ui: this.setup.settings.uiVolume,
       });
       if (this.destroyed) return;
+      // mesmo instante zero do áudio analisado: corrige a diferença do decodificador deste aparelho
+      if (this.chart.refSound !== undefined && song.local) this.audio.alignTo(this.chart.refSound);
       // tudo pronto antes de tocar: chart já salvo, áudio decodificado, imagens e cenário desenhados
       let saved = 0;
       try {
@@ -236,9 +249,28 @@ export class GameController {
   };
 
   /** Toque na tela durante "tocar para começar": inicia a música. */
-  private handleAnyDown(): boolean {
+  /** Dedos em cima dos dois blocos de início (pista da esquerda = 0, da direita = 2). */
+  private readyFingers = new Map<number, number>();
+
+  /**
+   * Toque com o jogo parado. Em "toque para começar", como no jogo de referência, a partida só começa com os
+   * dois polegares nos dois blocos ao mesmo tempo (um de cada lado). Mouse e teclado começam com um toque
+   * (computador).
+   */
+  private handleAnyDown(id: number, laneX: number, kind: 'touch' | 'mouse' | 'pen' | 'key'): boolean {
     if (this.phase === 'ready') {
-      void this.start();
+      if (kind === 'mouse' || kind === 'key') {
+        void this.start();
+        return true;
+      }
+      const side = laneX < 0.75 ? 0 : laneX > 1.25 ? 2 : -1;
+      if (side >= 0) this.readyFingers.set(id, side);
+      const sides = new Set(this.readyFingers.values());
+      this.cb.onReadyFingers?.(sides.has(0), sides.has(2));
+      if (sides.has(0) && sides.has(2)) {
+        this.readyFingers.clear();
+        void this.start();
+      }
       return true;
     }
     return this.phase !== 'playing';
@@ -250,6 +282,7 @@ export class GameController {
     // como no original: um erro encerra a partida (o tutorial e a demonstração não falham)
     this.session = new GameSession(this.chart, { failOnMiss: !this.setup.tutorial && !this.setup.autoplay });
     this.renderer.resetEffects();
+    this.completeSfx = false;
     this.audio.setMusicFade(1);
     this.autoInputs = this.setup.autoplay ? buildAutoplay(this.chart) : [];
     this.autoIdx = 0;
@@ -315,6 +348,7 @@ export class GameController {
     this.audio.stop();
     this.session = null;
     this.renderer.resetEffects();
+    this.completeSfx = false;
     this.input.setEnabled(false);
     this.setPhase('ready');
   }
@@ -342,8 +376,9 @@ export class GameController {
     this.session.suspend();
     this.session.revive();
     this.failT = null;
-    // tira o ERROU da tela: a partida continua normal
-    this.renderer.resetEffects();
+    // tira o ERROU da tela: a partida continua normal; o fogo que sobrou esfria aos poucos
+    this.renderer.resetEffects(true);
+    this.completeSfx = false;
     this.input.setEnabled(false);
     this.audio.setMusicFade(1);
     // contagem 3-2-1 com a música parada no ponto, depois toca sozinha (sem precisar tocar na tela)
@@ -508,6 +543,16 @@ export class GameController {
         });
       }
       if (e.type === 'stage' && !e.final) this.audio.playSfx('stage', 'sfx');
+      if (e.type === 'stage' && e.final && !this.completeSfx) {
+        // o acorde cai junto com a faixa MÚSICA COMPLETA (0,3 s depois do sopro)
+        this.completeSfx = true;
+        this.audio.playSfx('complete', 'sfx');
+      }
+      if (e.type === 'streak' && !e.broken) {
+        // ×2, ×3, ×4, ×5: sopro com faíscas, mais agudo a cada nível; na sequência que acende a tela: fogo
+        if (e.multiplierChanged && e.multiplier > 1) this.audio.playSfx('mult', 'sfx', 0, multRate(e.multiplier));
+        if (e.milestone?.full) this.audio.playSfx('fire', 'sfx');
+      }
       if (e.type === 'judge' && e.judgment !== 'miss' && e.note.kind === 'stage' && this.setup.settings.haptics) {
         navigator.vibrate?.(22);
       }
@@ -542,6 +587,10 @@ export class GameController {
     } else {
       // música completa: a música vai sumindo em ~7 s enquanto aparece MÚSICA COMPLETA
       this.audio.setMusicFade(0, 7);
+      if (!this.completeSfx) {
+        this.completeSfx = true;
+        this.audio.playSfx('complete', 'sfx');
+      }
     }
     const info: FinishInfo = {
       stats: s.stats(),

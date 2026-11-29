@@ -43,9 +43,11 @@ interface Particle {
   age: number;
   size: number;
   col: string;
+  /** Fator de gravidade (faíscas de acerto caem; as da explosão de multiplicador quase não caem). */
+  g: number;
 }
 
-type Mode = 'ready' | 'playing' | 'paused' | 'complete';
+export type Mode = 'ready' | 'playing' | 'paused' | 'complete';
 
 const LANE_GLOW_MS = 420;
 const FLASH_MS = 230;
@@ -71,8 +73,8 @@ export class Playfield {
   private laneGlowT = [-1e9, -1e9, -1e9];
   private laneGlowMiss = [false, false, false];
   private flashes: Flash[] = [];
-  private particles: Particle[] = Array.from({ length: 72 }, () => ({
-    alive: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, age: 0, size: 0, col: '#fff',
+  private particles: Particle[] = Array.from({ length: 160 }, () => ({
+    alive: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, age: 0, size: 0, col: '#fff', g: 1,
   }));
   private judge: { j: Judgment; t0: number; delta: number } | null = null;
   private streakText: { text: string; tone: string; t0: number } | null = null;
@@ -87,6 +89,8 @@ export class Playfield {
   private litLevel = 0;
   /** "Febre" da sequência (0..1): sobe a cada PERFEITO, esfria aos poucos quando a sequência cai. */
   private heat = 0;
+  /** Esfriamento por toques imprecisos (BOM/ÓTIMO), 0..0,6: some sozinho e com PERFEITOS seguidos. */
+  private chill = 0;
   private fireSprite: { key: string; c: HTMLCanvasElement } | null = null;
   private emberSprite: HTMLCanvasElement | null = null;
   private embers: { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; ph: number }[] = [];
@@ -237,6 +241,9 @@ export class Playfield {
         case 'judge': {
           const lane = e.note.kind === 'hold' && e.part === 'tail' ? Math.round(holdXAt(e.note, e.note.end)) : e.note.lane;
           this.judge = { j: e.judgment, t0: now, delta: e.deltaMs };
+          if (e.judgment === 'good') this.chill = Math.min(0.6, this.chill + 0.2);
+          else if (e.judgment === 'great') this.chill = Math.min(0.6, this.chill + 0.08);
+          else if (e.judgment !== 'miss') this.chill = Math.max(0, this.chill - 0.05);
           if (e.judgment === 'miss') {
             this.laneGlowT[lane] = now;
             this.laneGlowMiss[lane] = true;
@@ -262,6 +269,7 @@ export class Playfield {
           if (!e.broken && e.announce && e.streak >= 50) this.fireKickT0 = now;
           if (e.multiplierChanged && e.multiplier > 1 && !e.broken) {
             this.burst = { t0: now, mult: e.multiplier, color: toneColor(e.milestone?.tone ?? 'purple') };
+            this.spawnBurstSparks(e.multiplier, this.burst.color);
           }
           if (e.announce) {
             this.streakText = {
@@ -272,7 +280,8 @@ export class Playfield {
           }
           break;
         case 'stage':
-          this.stageBanner = { text: stageName(e.index, e.final), t0: now };
+          // a última fase não tem faixa descendo: MÚSICA COMPLETA aparece uma vez só, sobre a capa
+          if (!e.final) this.stageBanner = { text: stageName(e.index, e.final), t0: now };
           this.stageFlashT0 = now;
           if (e.final) this.completeT0 = now + 0.35;
           break;
@@ -313,11 +322,39 @@ export class Playfield {
       p.age = 0;
       p.size = 1.5 + Math.random() * 2.5;
       p.col = Math.random() < 0.5 ? this.theme.hit : '#ffffff';
+      p.g = 1;
       n--;
     }
   }
 
-  resetEffects(): void {
+  /** Explosão do multiplicador: faíscas saindo rápido do placar para todos os lados (mais a cada nível). */
+  private spawnBurstSparks(mult: number, color: string): void {
+    if (this.settings.reduceMotion) return;
+    const cx = this.cx;
+    const cy = this.H * field.scoreCenterY;
+    const R = this.fieldW * field.scoreRadiusW;
+    let n = 18 + mult * 9;
+    for (const p of this.particles) {
+      if (n <= 0) break;
+      if (p.alive) continue;
+      const a = Math.random() * Math.PI * 2;
+      const v = this.fieldW * (0.9 + Math.random() * 1.6) * (1 + (mult - 2) * 0.12);
+      p.alive = true;
+      p.x = cx + Math.cos(a) * R;
+      p.y = cy + Math.sin(a) * R;
+      p.vx = Math.cos(a) * v;
+      p.vy = Math.sin(a) * v;
+      p.life = 0.45 + Math.random() * 0.45;
+      p.age = 0;
+      p.size = 2 + Math.random() * 3;
+      p.col = Math.random() < 0.45 ? color : Math.random() < 0.6 ? '#ffffff' : '#ffd27a';
+      p.g = 0.12;
+      n--;
+    }
+  }
+
+  /** `keepHeat`: ao continuar depois de um erro, o fogo não some de uma vez; esfria aos poucos. */
+  resetEffects(keepHeat = false): void {
     this.flashes = [];
     this.rings = [];
     this.judge = null;
@@ -326,10 +363,13 @@ export class Playfield {
     this.completeT0 = -1;
     this.failT0 = -1;
     this.burst = null;
-    this.heat = 0;
-    this.fire = 0;
+    if (!keepHeat) {
+      this.heat = 0;
+      this.fire = 0;
+      this.embers.length = 0;
+    }
+    this.chill = 0;
     this.fireKickT0 = -1e9;
-    this.embers.length = 0;
     this.holdingLanes.clear();
     this.laneGlowT = [-1e9, -1e9, -1e9];
     for (const p of this.particles) p.alive = false;
@@ -354,17 +394,13 @@ export class Playfield {
     this.lastNow = now;
     if (bands) this.bands.set(bands);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    // febre: cresce com a sequência (nível do marco + progresso até o próximo) e esfria devagar
-    const target = mode === 'playing' || mode === 'complete'
-      ? Math.min(1, hud.intensity * 0.8 + hud.progress * (hud.multiplier > 1 ? 0.2 : 0.12))
-      : this.heat;
-    const failing = this.failT0 > 0;
-    const goal = failing ? 0 : target;
-    this.heat += (goal - this.heat) * Math.min(1, dt * (goal > this.heat ? 2.2 : failing ? 3 : 0.9));
+    // febre e fogo: sobem rápido com a sequência, esfriam devagar quando ela cai (ver stepHeat)
+    const hs = { heat: this.heat, fire: this.fire, chill: this.chill };
+    stepHeat(hs, { mode, failing: this.failT0 > 0, dt, intensity: hud.intensity, progress: hud.progress, multiplier: hud.multiplier, streak: hud.streak ?? 0 });
+    this.heat = hs.heat;
+    this.fire = hs.fire;
+    this.chill = hs.chill;
     this.litLevel = Math.min(1, this.heat * 1.15);
-    const fireGoal = (mode === 'playing' || mode === 'complete') && !failing ? fireCurve(hud.streak ?? 0) : mode === 'paused' ? this.fire : 0;
-    this.fire += (fireGoal - this.fire) * Math.min(1, dt * (fireGoal > this.fire ? 1.6 : 3.5));
-    if (this.fire < 0.003) this.fire = 0;
     this.drawBackground(t, session, mode);
     if (!this.trackLayer) this.trackLayer = this.buildTrack();
     const fade = this.completeT0 > 0 ? Math.max(0, 1 - (now - this.completeT0) / 0.8) : 1;
@@ -976,45 +1012,82 @@ export class Playfield {
     ctx.restore();
   }
 
-  /** Marco de sequência: onda de choque saindo do placar, clarão e o multiplicador gigante. */
+  /**
+   * Marco de sequência (×2…×5), no placar do alto, como na referência: o disco se acende num halo, três ondas de
+   * choque e faíscas saem dele, o "×N" gigante salta sobre o disco e o nome (DOBRO DE PONTOS…) aparece logo
+   * abaixo. Nada fica parado no meio da pista: as teclas que estão chegando continuam à vista.
+   */
   private drawBurst(now: number): void {
     const b = this.burst!;
     const age = now - b.t0;
-    if (age > 1.1) {
+    const DUR = 1.45;
+    if (age > DUR) {
       this.burst = null;
       return;
     }
     const ctx = this.ctx;
     const cy = this.H * field.scoreCenterY;
     const R = this.fieldW * field.scoreRadiusW;
+    const big = b.mult >= 4;
     ctx.save();
     if (!this.settings.reduceFlash) {
-      ctx.globalAlpha = Math.max(0, 0.35 - age) * 0.9;
+      // clarão rápido na tela inteira
+      ctx.globalAlpha = Math.max(0, 0.3 - age) * (big ? 1.1 : 0.8);
       ctx.fillStyle = b.color;
       ctx.fillRect(0, 0, this.W, this.H);
+      // halo branco do disco (como o placar da referência se acendendo)
+      const k = Math.max(0, 1 - age / 0.7);
+      if (k > 0) {
+        const halo = ctx.createRadialGradient(this.cx, cy, R * 0.9, this.cx, cy, R * (1.5 + age * 2.2));
+        halo.addColorStop(0, `rgba(255,255,255,${0.85 * k})`);
+        halo.addColorStop(0.45, hexA(b.color, 0.5 * k));
+        halo.addColorStop(1, hexA(b.color, 0));
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = halo;
+        ctx.fillRect(0, 0, this.W, cy + R * 4);
+      }
     }
-    for (let k = 0; k < 2; k++) {
-      const a2 = age - k * 0.12;
+    // três ondas de choque (a do meio branca)
+    for (let k = 0; k < 3; k++) {
+      const a2 = age - k * 0.1;
       if (a2 < 0) continue;
-      const r = R * (1 + a2 * 6);
-      ctx.globalAlpha = Math.max(0, 1 - a2 / 0.8);
-      ctx.lineWidth = R * 0.12 * (1 - a2 / 0.9);
-      ctx.strokeStyle = k ? '#ffffff' : b.color;
+      const r = R * (1 + a2 * (6 + k * 1.5));
+      ctx.globalAlpha = Math.max(0, 1 - a2 / 0.85);
+      ctx.lineWidth = Math.max(0.5, R * 0.14 * (1 - a2 / 0.95));
+      ctx.strokeStyle = k === 1 ? '#ffffff' : b.color;
       ctx.beginPath();
       ctx.arc(this.cx, cy, r, 0, Math.PI * 2);
       ctx.stroke();
     }
-    const pop = age < 0.15 ? 0.4 + (age / 0.15) * 0.9 : 1.3 - Math.min(0.3, (age - 0.15) * 0.8);
-    ctx.globalAlpha = Math.min(1, Math.max(0, (1.1 - age) / 0.35));
-    ctx.translate(this.cx, this.H * 0.46);
+    // tremida curta nos níveis altos (desligada com "reduzir movimento")
+    const shake = this.settings.reduceMotion || !big ? 0 : Math.max(0, 0.3 - age) * this.fieldW * 0.03 * Math.sin(age * 85);
+    const pop = age < 0.14 ? 0.3 + (age / 0.14) * 1.3 : 1.6 - Math.min(0.55, (age - 0.14) * 1.4);
+    const fadeOut = Math.min(1, Math.max(0, (DUR - age) / 0.45));
+    ctx.translate(this.cx + shake, cy);
+    ctx.save();
     ctx.scale(pop, pop);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `${font.weight.medium} ${Math.round(this.fieldW * 0.2)}px ${font.family}`;
+    ctx.globalAlpha = fadeOut;
+    ctx.font = `${font.weight.medium} ${Math.round(this.fieldW * (big ? 0.2 : 0.18))}px ${font.family}`;
     ctx.shadowColor = b.color;
-    ctx.shadowBlur = 30;
+    ctx.shadowBlur = 36;
+    ctx.lineWidth = Math.max(2, this.fieldW * 0.008);
+    ctx.strokeStyle = b.color;
+    ctx.strokeText(`×${b.mult}`, 0, 0);
     ctx.fillStyle = '#ffffff';
     ctx.fillText(`×${b.mult}`, 0, 0);
+    ctx.restore();
+    // nome do multiplicador, logo abaixo do disco (acima do texto de julgamento)
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = b.color;
+    ctx.shadowBlur = 14;
+    ctx.font = `${font.weight.medium} ${Math.round(this.fieldW * 0.045)}px ${font.family}`;
+    ctx.fillStyle = '#ffffff';
+    const sub = Math.min(1, Math.max(0, (age - 0.08) / 0.15));
+    ctx.globalAlpha = fadeOut * sub;
+    ctx.fillText(spaced(multName(b.mult)), 0, R * 1.18 + (1 - sub) * 8);
     ctx.restore();
   }
 
@@ -1143,8 +1216,8 @@ export class Playfield {
   private drawEmbers(dt: number): void {
     const ctx = this.ctx;
     if (!this.settings.reduceMotion && (this.heat > 0.15 || this.fire > 0.05) && this.failT0 < 0) {
-      this.emberAcc += dt * (45 * Math.pow(this.heat, 1.6) + 110 * this.fire);
-      while (this.emberAcc >= 1 && this.embers.length < 140) {
+      this.emberAcc += dt * (50 * Math.pow(this.heat, 1.6) + 170 * this.fire);
+      while (this.emberAcc >= 1 && this.embers.length < 200) {
         this.emberAcc -= 1;
         // a maioria sobe pelas bordas, fora da pista
         const side = Math.random() < 0.8;
@@ -1153,7 +1226,7 @@ export class Playfield {
           x: side ? (Math.random() < 0.5 ? Math.random() * edge : this.W - Math.random() * edge) : Math.random() * this.W,
           y: this.H + 6,
           vx: (Math.random() - 0.5) * 30,
-          vy: -this.H * (0.18 + Math.random() * 0.35),
+          vy: -this.H * (0.18 + Math.random() * 0.35) * (1 + this.fire * 0.9),
           age: 0,
           life: 1.4 + Math.random() * 1.6,
           size: 0.8 + Math.random() * 1.6,
@@ -1231,7 +1304,11 @@ export class Playfield {
         p.alive = false;
         continue;
       }
-      p.vy += this.laneW * 5 * dt;
+      p.vy += this.laneW * 5 * p.g * dt;
+      if (p.g < 1) {
+        p.vx *= 1 - Math.min(0.9, dt * 2.2);
+        p.vy *= 1 - Math.min(0.9, dt * 2.2);
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       ctx.globalAlpha = 1 - p.age / p.life;
@@ -1489,11 +1566,48 @@ export function spaced(text: string): string {
   return text.split('').join(' ');
 }
 
+/** Nome falado do multiplicador (×2 = dobro de pontos…). */
+export function multName(m: number): string {
+  return m >= 5 ? 'QUÍNTUPLO DE PONTOS' : m === 4 ? 'QUÁDRUPLO DE PONTOS' : m === 3 ? 'TRIPLO DE PONTOS' : 'DOBRO DE PONTOS';
+}
+
 export function formatScore(n: number): string {
   return Math.floor(n).toLocaleString('pt-BR');
 }
 
 export type { Lane, HoldNote };
+
+export interface HeatState {
+  /** Brilho da tela (0..1). */
+  heat: number;
+  /** Fogo (0..1). */
+  fire: number;
+  /** Esfriamento por toques imprecisos (0..0,6). */
+  chill: number;
+}
+
+/**
+ * Um passo do brilho e do fogo da sequência. Sobem rápido (a tela acende de novo poucos acertos depois que a
+ * sequência volta) e caem devagar: depois de um erro ou de toques imprecisos o fogo vai baixando aos poucos,
+ * em alguns segundos, em vez de apagar de uma vez. Na tela de ERROU some mais depressa; em MÚSICA COMPLETA
+ * baixa devagar, junto com a música.
+ */
+export function stepHeat(
+  st: HeatState,
+  o: { mode: Mode; failing: boolean; dt: number; intensity: number; progress: number; multiplier: number; streak: number },
+): void {
+  const live = o.mode === 'playing';
+  if (live) st.chill = Math.max(0, st.chill - o.dt * 0.25);
+  const target = Math.min(1, o.intensity * 0.8 + o.progress * (o.multiplier > 1 ? 0.2 : 0.12));
+  // música completa: o fogo vai baixando junto com a música que some
+  const goal = o.failing || o.mode === 'complete' ? 0 : live ? target * (1 - st.chill) : st.heat;
+  st.heat += (goal - st.heat) * Math.min(1, o.dt * (goal > st.heat ? 3 : o.failing ? 1.2 : 0.35));
+  const fireGoal = live && !o.failing
+    ? fireCurve(o.streak) * (1 - st.chill * 0.7)
+    : o.mode === 'paused' || o.mode === 'ready' ? (o.failing ? 0 : st.fire) : 0;
+  st.fire += (fireGoal - st.fire) * Math.min(1, o.dt * (fireGoal > st.fire ? 2.6 : o.failing ? 1.4 : 0.5));
+  if (st.fire < 0.003) st.fire = 0;
+}
 
 /** Fogo pela sequência: nada até 20, cresce até 0,5 aos 50, 0,8 aos 100 e 1 aos 200 acertos seguidos. */
 export function fireCurve(streak: number): number {

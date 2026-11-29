@@ -28,7 +28,7 @@ self.onmessage = (e: MessageEvent<Msg>) => {
         type: 'progress',
         stage: p.stage,
         p: p.p,
-        onsets: msg.audit ? undefined : p.onsets?.map((o) => ({ t: o.t, band: o.band, s: o.strength, sus: o.sustain })),
+        onsets: msg.audit ? undefined : p.onsets?.map((o) => ({ t: o.t, band: o.band, kind: o.kind, s: o.strength, sus: o.sustain })),
       });
     });
     postMessage({ type: 'progress', stage: 'Criando as notas…', p: 0.93 });

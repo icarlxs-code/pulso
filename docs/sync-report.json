@@ -1,8 +1,8 @@
 {
   "constante": {
-    "notesOnDrums": 0.544,
+    "notesOnDrums": 0.541,
     "kindAccuracy": 0.963,
-    "ms": 621,
+    "ms": 541,
     "bpmTrue": 120,
     "bpmDetected": 120,
     "tempoChanges": 0,
@@ -21,7 +21,7 @@
       "p95AbsMs": 0.7
     },
     "notes": {
-      "count": 107,
+      "count": 89,
       "onOnset": 1,
       "onTruth": 1,
       "meanAbsMs": 0.6,
@@ -29,9 +29,9 @@
     }
   },
   "acelerando": {
-    "notesOnDrums": 0.543,
+    "notesOnDrums": 0.598,
     "kindAccuracy": 0.949,
-    "ms": 484,
+    "ms": 478,
     "bpmTrue": 96,
     "bpmDetected": 96.1,
     "tempoChanges": 61,
@@ -50,7 +50,7 @@
       "p95AbsMs": 1.7
     },
     "notes": {
-      "count": 121,
+      "count": 107,
       "onOnset": 1,
       "onTruth": 1,
       "meanAbsMs": 0.7,
@@ -58,9 +58,9 @@
     }
   },
   "mudanca": {
-    "notesOnDrums": 0.496,
+    "notesOnDrums": 0.56,
     "kindAccuracy": 0.969,
-    "ms": 485,
+    "ms": 461,
     "bpmTrue": 100,
     "bpmDetected": 99.94,
     "tempoChanges": 67,
@@ -79,7 +79,7 @@
       "p95AbsMs": 1.4
     },
     "notes": {
-      "count": 120,
+      "count": 114,
       "onOnset": 1,
       "onTruth": 1,
       "meanAbsMs": 0.7,
@@ -87,9 +87,9 @@
     }
   },
   "pausas": {
-    "notesOnDrums": 0.556,
+    "notesOnDrums": 0.542,
     "kindAccuracy": 0.87,
-    "ms": 478,
+    "ms": 503,
     "bpmTrue": 110,
     "bpmDetected": 110,
     "tempoChanges": 0,
@@ -108,7 +108,7 @@
       "p95AbsMs": 1.1
     },
     "notes": {
-      "count": 86,
+      "count": 77,
       "onOnset": 1,
       "onTruth": 1,
       "meanAbsMs": 0.7,
@@ -116,9 +116,9 @@
     }
   },
   "sincope": {
-    "notesOnDrums": 0.413,
+    "notesOnDrums": 0.402,
     "kindAccuracy": 0.976,
-    "ms": 395,
+    "ms": 423,
     "bpmTrue": 100,
     "bpmDetected": 100,
     "tempoChanges": 0,
@@ -137,7 +137,7 @@
       "p95AbsMs": 0
     },
     "notes": {
-      "count": 97,
+      "count": 92,
       "onOnset": 1,
       "onTruth": 1,
       "meanAbsMs": 0.7,
@@ -145,9 +145,9 @@
     }
   },
   "bateria": {
-    "notesOnDrums": 0.534,
+    "notesOnDrums": 0.472,
     "kindAccuracy": 0.974,
-    "ms": 423,
+    "ms": 392,
     "bpmTrue": 128,
     "bpmDetected": 128,
     "tempoChanges": 0,
@@ -166,17 +166,17 @@
       "p95AbsMs": 0.5
     },
     "notes": {
-      "count": 121,
+      "count": 128,
       "onOnset": 1,
       "onTruth": 1,
-      "meanAbsMs": 0.7,
+      "meanAbsMs": 0.6,
       "p95AbsMs": 1.3
     }
   },
   "agudos": {
-    "notesOnDrums": 0.093,
+    "notesOnDrums": 0.098,
     "kindAccuracy": 0.995,
-    "ms": 388,
+    "ms": 369,
     "bpmTrue": 118,
     "bpmDetected": 118,
     "tempoChanges": 0,
@@ -195,17 +195,17 @@
       "p95AbsMs": 0.7
     },
     "notes": {
-      "count": 102,
+      "count": 107,
       "onOnset": 1,
       "onTruth": 1,
       "meanAbsMs": 0.7,
-      "p95AbsMs": 1.4
+      "p95AbsMs": 1.5
     }
   },
   "graves": {
-    "notesOnDrums": 0.939,
+    "notesOnDrums": 1,
     "kindAccuracy": 1,
-    "ms": 445,
+    "ms": 424,
     "bpmTrue": 90,
     "bpmDetected": 90,
     "tempoChanges": 0,
@@ -224,17 +224,17 @@
       "p95AbsMs": 0.6
     },
     "notes": {
-      "count": 71,
+      "count": 65,
       "onOnset": 1,
-      "onTruth": 0.931,
+      "onTruth": 1,
       "meanAbsMs": 1.2,
       "p95AbsMs": 9.4
     }
   },
   "rapidos": {
-    "notesOnDrums": 0.65,
+    "notesOnDrums": 0.673,
     "kindAccuracy": 1,
-    "ms": 426,
+    "ms": 333,
     "bpmTrue": 170,
     "bpmDetected": 170,
     "tempoChanges": 0,
@@ -253,17 +253,17 @@
       "p95AbsMs": 0.5
     },
     "notes": {
-      "count": 108,
+      "count": 115,
       "onOnset": 1,
       "onTruth": 1,
       "meanAbsMs": 0.5,
-      "p95AbsMs": 1.3
+      "p95AbsMs": 1.2
     }
   },
   "melodia": {
-    "notesOnDrums": 0.421,
+    "notesOnDrums": 0.469,
     "kindAccuracy": 0.878,
-    "ms": 517,
+    "ms": 400,
     "bpmTrue": 84,
     "bpmDetected": 84,
     "tempoChanges": 0,
@@ -282,9 +282,9 @@
       "p95AbsMs": 0.6
     },
     "notes": {
-      "count": 43,
+      "count": 37,
       "onOnset": 1,
-      "onTruth": 0.946,
+      "onTruth": 1,
       "meanAbsMs": 0.9,
       "p95AbsMs": 1.9
     }

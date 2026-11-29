@@ -26,6 +26,12 @@ export interface DifficultyRules {
   starFractions: [number, number, number, number, number];
 }
 
+/**
+ * Frações da pontuação máxima para ★1..★5 (iguais nas três dificuldades). [D] Acertar todas as notas com
+ * ÓTIMO (64%) dá ★3; PERFEITO (86%) dá ★4; quase tudo PERFEITO+ dá ★5. Concluir a música garante ★1.
+ */
+const STARS: [number, number, number, number, number] = [0, 0.4, 0.6, 0.8, 0.93];
+
 const GREEN = 'green' as const;
 const YELLOW = 'yellow' as const;
 const PURPLE = 'purple' as const;
@@ -41,7 +47,7 @@ export const DIFFICULTY_RULES: Record<Difficulty, DifficultyRules> = {
       { streak: 25, multiplier: 3, intensity: 0.5, tone: YELLOW },
       { streak: 50, multiplier: 3, intensity: 1, tone: PURPLE, full: true },
     ],
-    starFractions: [0, 0.2, 0.35, 0.7, 0.95],
+    starFractions: STARS,
   },
   hard: {
     label: 'Difícil',
@@ -53,7 +59,7 @@ export const DIFFICULTY_RULES: Record<Difficulty, DifficultyRules> = {
       { streak: 50, multiplier: 4, intensity: 0.5, tone: PURPLE },
       { streak: 100, multiplier: 4, intensity: 1, tone: PURPLE, full: true },
     ],
-    starFractions: [0, 0.2, 0.5, 0.8, 0.95],
+    starFractions: STARS,
   },
   extreme: {
     label: 'Extremo',
@@ -66,36 +72,41 @@ export const DIFFICULTY_RULES: Record<Difficulty, DifficultyRules> = {
       { streak: 100, multiplier: 5, intensity: 1, tone: PURPLE },
       { streak: 200, multiplier: 5, intensity: 1, tone: PURPLE, full: true },
     ],
-    starFractions: [0, 0.2, 0.5, 0.8, 0.95],
+    starFractions: STARS,
   },
 };
 
-/** Pontos brutos por categoria. [APK: 250 / 200 / 100 / 0] */
+/**
+ * Pontos brutos por categoria. O APK de referência usa 250 / 200 / 100 / 0, mas isso fazia quem acerta todas as
+ * notas com um pouco de folga terminar com 1 estrela. [D] Toda nota acertada vale pontos de verdade.
+ */
 export const JUDGMENT_POINTS: Record<Judgment, number> = {
   perfectPlus: 250,
-  perfect: 200,
-  great: 100,
-  good: 0,
+  perfect: 215,
+  great: 160,
+  good: 90,
   miss: 0,
 };
 
 /** Fator de precisão usado na estatística "precisão %" (proporcional aos pontos). */
 export const JUDGMENT_ACCURACY: Record<Judgment, number> = {
   perfectPlus: 1,
-  perfect: 0.8,
-  great: 0.4,
-  good: 0,
+  perfect: 0.86,
+  great: 0.64,
+  good: 0.36,
   miss: 0,
 };
 
-/** Efeito de cada categoria na sequência. [APK: só APLUS e A alimentam a sequência] */
-// Só PERFEITO+ e PERFEITO alimentam a sequência; ÓTIMO reduz um nível (ReduceStreak no APK), e o fundo
-// "esfria" aos poucos; ERROU encerra a partida (exceto no tutorial).
+/**
+ * Efeito de cada categoria na sequência. [D] Toda nota acertada soma (no APK só APLUS e A somavam e um ÓTIMO
+ * derrubava um nível: quem acertava tudo com folga perdia o ×4/×5). Só o erro derruba; ERROU encerra a partida
+ * (exceto no tutorial). Acertos imprecisos não tiram pontos da sequência, mas esfriam um pouco o fogo da tela.
+ */
 export const STREAK_EFFECT: Record<Judgment, 'inc' | 'keep' | 'reduce' | 'break'> = {
   perfectPlus: 'inc',
   perfect: 'inc',
-  great: 'reduce',
-  good: 'keep',
+  great: 'inc',
+  good: 'inc',
   miss: 'break',
 };
 

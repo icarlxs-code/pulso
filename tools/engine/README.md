@@ -10,6 +10,8 @@ sudo apt-get install ffmpeg                # ou o FFmpeg do sistema
 pip install -r tools/engine/requirements.txt
 # separação Demucs (recomendada; sem ela o motor usa MDX-Net em ONNX, baixado sozinho do GitHub):
 pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install demucs==4.0.1
+# estilo e instrumentos (PANNs CNN14, MIT; ~330 MB de pesos do zenodo, baixados na primeira vez):
+pip install panns-inference==0.1.1 torchlibrosa==0.1.0 matplotlib
 npm ci                                     # o gerador de charts é o do jogo (TypeScript, empacotado com rolldown)
 ```
 
@@ -24,6 +26,12 @@ python -m motor analisar ../../minha-musica.mp3 --saida /tmp/saida --id minha-mu
 python -m motor nuvem --limite 5
 python -m motor nuvem --limite 5 --gravar
 ```
+
+Na nuvem isso roda sozinho a cada 30 minutos (`.github/workflows/processar-musicas.yml`, aprovado pelo dono do
+projeto), com Demucs e o modelo de estilo. O registro mostra, por música, título, estilo, instrumentos, número de
+notas por dificuldade e GRAVADO / NÃO GRAVADO (lido de volta da nuvem). Subir `VERSAO` em `motor/__init__.py`
+faz todas as músicas serem processadas de novo; sem o modelo de estilo (sem torch ou sem internet) o motor segue
+sem estilo e o resto não muda.
 
 As faixas separadas ficam em cache (`~/.cache/pulso-motor`, ou `MOTOR_CACHE`), então uma música é separada uma
 vez só. Os modelos ficam em `MOTOR_MODELOS`.
@@ -49,6 +57,8 @@ Os pesos aprovados vão para `src/analysis/pesos.ts`. Quando o resultado do gera
 - `motor/separar.py`: Demucs ou MDX-Net (ONNX).
 - `motor/analise.py`: voz (sílabas, vogais sustentadas, melismas, pausas), bateria (bumbo, caixa, chimbal,
   prato, viradas), baixo, outros (notas, riffs/arpejos, efeitos).
-- `motor/nuvem.py`: processamento das músicas do Supabase.
+- `motor/estilo.py`: estilo musical e instrumentos (PANNs CNN14, AudioSet), mais forró e pagode por pistas de
+  instrumento.
+- `motor/nuvem.py`: processamento das músicas do Supabase (charts, análise, estilo e instrumentos).
 - `gerar.ts`: junta a análise da mistura com a das faixas e gera os 3 charts.
 - `qualidade.py`, `aprender.py`, `caracteristicas.ts`: medição e treino.

@@ -8,7 +8,7 @@ test('controle de desempenho baixa a qualidade quando os quadros travam', async 
   await page.getByRole('button', { name: 'Pular' }).click();
   await page.waitForTimeout(600);
   await page.getByRole('button', { name: /^Jogar$/ }).click();
-  await expect(page.getByText('TOQUE PARA COMEÇAR')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('TOQUE OS DOIS BLOCOS')).toBeVisible({ timeout: 60_000 });
   const before = await page.evaluate(() => (document.querySelector('canvas[role=img]') as HTMLCanvasElement).width);
   await page.evaluate(async () => {
     const c: any = (window as any).__pulso.ctrl;

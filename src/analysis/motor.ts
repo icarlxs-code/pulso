@@ -12,6 +12,9 @@ export interface MotorEvento {
   forca: number;
   confianca: number;
   altura?: number | null;
+  /** Altura no fim da nota (MIDI): diferente do início = a voz deslizou (nota longa em curva). */
+  alturaFim?: number | null;
+  falsete?: boolean;
   estabilidade?: number;
   duracao?: number;
   sustentada?: boolean;
@@ -94,6 +97,7 @@ export function mergeMotor(mix: Analysis, m: MotorAnalise, opts: { stemOnly?: bo
       source: e.fonte,
       end,
       pitch,
+      pitchEnd: e.alturaFim ?? undefined,
       held: !!e.sustentada,
       fill: !!e.virada,
       fast: !!e.rapida,
@@ -126,6 +130,7 @@ export function mergeMotor(mix: Analysis, m: MotorAnalise, opts: { stemOnly?: bo
       sustain: s.held ? s.sustain : o.sustain,
       end: s.end,
       pitch: s.pitch,
+      pitchEnd: s.pitchEnd,
       freq: s.freq ?? o.freq,
       held: s.held,
       fill: s.fill,

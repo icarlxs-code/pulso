@@ -45,6 +45,12 @@ export interface RawChart {
   timing: { bpm: number; offset: number; beatsPerBar?: number; changes?: { beat: number; bpm: number }[] };
   duration: number;
   notes: RawNote[];
+  /**
+   * Instante (s) do primeiro som (primeira amostra da mistura acima de -30 dBFS) no áudio que foi analisado.
+   * Na partida o mesmo ponto é medido no áudio decodificado pelo aparelho e a diferença é corrigida: o
+   * decodificador do servidor (FFmpeg) e o do celular podem começar o MP3/M4A deslocados em dezenas de ms.
+   */
+  refSound?: number;
 }
 
 export class ChartError extends Error {}
@@ -110,6 +116,7 @@ export function parseChart(raw: RawChart): Chart {
     approach,
     notes,
     duration: raw.duration,
+    refSound: typeof raw.refSound === 'number' ? raw.refSound : undefined,
   };
 }
 

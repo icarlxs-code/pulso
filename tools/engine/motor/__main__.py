@@ -48,6 +48,13 @@ def processar(audio: str, saida: str, ident: str, separador: str = 'auto') -> di
     an = analisar({k: v[:, :n] for k, v in faixas.items()}, x[:, :n])
     an['versao'] = VERSAO
     an['separador'] = nome_sep
+    # estilo e instrumentos (modelo treinado no AudioSet + energia das faixas separadas)
+    from .estilo import classificar, energia_faixas
+    ef = energia_faixas(faixas)
+    an['energiaFaixas'] = {k: round(v, 4) for k, v in ef.items()}
+    est = classificar(x[:, :n], 44100, ef)
+    if est:
+        an['estilo'] = est
     p = os.path.join(saida, 'analise-motor.json')
     with open(p, 'w') as f:
         json.dump(an, f)
@@ -57,6 +64,10 @@ def processar(audio: str, saida: str, ident: str, separador: str = 'auto') -> di
     r = subprocess.run(['node', GERAR, audio, p, saida, ident], cwd=RAIZ, check=True, capture_output=True, text=True)
     res = json.loads(r.stdout.strip().splitlines()[-1])
     res.update({'separacao_s': round(t1 - t0, 1), 'analise_s': round(t2 - t1, 1), 'total_s': round(time.time() - t0, 1), 'separador': nome_sep})
+    if est:
+        res['estilo'] = f"{est['estilo']['nome']} ({est['estilo']['confianca']:.0%}; 2º {est['estilo']['segundo']})"
+        res['instrumentos'] = ', '.join(i['nome'] for i in est['instrumentos'])
+        res['tags'] = ', '.join(f"{t['classe']} {t['p']:.2f}" for t in est['tags'][:6])
     return res
 
 

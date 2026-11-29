@@ -77,7 +77,9 @@ export class FlickRecognizer {
     const dy = y - tr.ay;
     const dist = Math.hypot(dx, dy);
     if (tr.motionT === null && dist > minDistance * 0.25) tr.motionT = t;
-    if (dist >= minDistance && t - tr.firedAt >= cooldownMs) {
+    // arrasto de verdade: percorre a distância mínima depressa (um deslize lento do polegar não é arrasto)
+    const quick = tr.motionT !== null && t - tr.motionT <= 260;
+    if (dist >= minDistance && quick && t - tr.firedAt >= cooldownMs) {
       const result: FlickResult = { angle: angleOf(dx, dy), t: tr.motionT ?? t };
       tr.firedAt = t;
       // Próximo swipe do mesmo dedo parte daqui.
@@ -98,7 +100,9 @@ export class FlickRecognizer {
     const dx = x - tr.ax;
     const dy = y - tr.ay;
     const dist = Math.hypot(dx, dy);
-    if (dist >= this.opts.minDistance * 0.6 && t - (tr.motionT ?? t) < 220 && t - tr.firedAt >= this.opts.cooldownMs) {
+    // ao soltar: o movimento final precisa chegar perto da distância mínima e ser rápido (o polegar que só
+    // rola um pouco ao levantar não conta como arrasto)
+    if (dist >= this.opts.minDistance * 0.85 && t - (tr.motionT ?? t) < 200 && t - tr.firedAt >= this.opts.cooldownMs) {
       return { angle: angleOf(dx, dy), t: tr.motionT ?? t };
     }
     return null;

@@ -43,6 +43,8 @@ export interface Onset {
   end?: number;
   /** Altura (MIDI) medida por pYIN, quando há. */
   pitch?: number;
+  /** Altura no fim do som sustentado (MIDI): a voz deslizou para cima/baixo durante a nota. */
+  pitchEnd?: number;
   /** Som sustentado de verdade (vogal segurada, nota longa estável): vira nota longa até `end`. */
   held?: boolean;
   /** Parte de uma virada de bateria / sequência rápida de sílabas / riff ou arpejo. */
@@ -211,7 +213,7 @@ export function analyze(input: Float32Array, sampleRate: number, onProgress?: (p
     flat[f] = ar > 1e-9 ? Math.exp(lg / (half - 1)) / (ar / (half - 1) + 1e-12) : 0;
     eMid[f] = em; eLow[f] = el;
     cent[f] = den > 0 ? num / den / half : 0;
-    if (onProgress && f % report === 0) onProgress({ stage: 'Ouvindo graves, médios e agudos…', p: 0.05 + 0.55 * (f / frames) });
+    if (onProgress && f % report === 0) onProgress({ stage: 'Ouvindo bateria, baixo, voz e melodia…', p: 0.05 + 0.55 * (f / frames) });
   }
 
   const duration = input.length / sampleRate;

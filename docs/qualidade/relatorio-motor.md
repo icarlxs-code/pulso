@@ -75,9 +75,21 @@ Detalhes do motor com faixas (treino com as 6 juntas, Extremo):
 O restante das teclas vem de ataques da mistura sem faixa clara.
 
 **Densidade por fase.** A referência acompanha a energia da música e chega a 6–10 teclas/s nos refrões do
-Extremo. O Pulso fica entre 2,5 e 5 teclas/s, limitado pelo modelo de dois polegares, e encerra músicas longas
-entre 80 e 100 s (partidas de cerca de 1:30, decisão de produto anterior). Por isso as últimas fases de D e E
-aparecem vazias na comparação.
+Extremo. O Pulso fica entre 2,5 e 5 teclas/s, limitado pelo modelo de dois polegares. As tabelas acima foram
+medidas quando o chart terminava entre 80 e 100 s (por isso as últimas fases de D e E aparecem vazias).
+
+## Gerador 5.0 / motor 1.2 (o que mudou depois das tabelas acima)
+
+- **Música inteira:** o chart vai até o fim da música (até 4 min; acima disso termina num trecho calmo entre
+  3min15 e 3min45). Teste: `tests/unit/fim-musica.test.ts`.
+- **Quantidade de notas vem da música:** a cota de cada compasso é uma fração dos eventos reais daquele compasso.
+  Nas músicas da nuvem processadas: Extremo de 151 a 619 notas, Normal de 50 a 216 (antes ficavam perto de números
+  fixos por dificuldade). Teste de individualidade em `tests/unit/fases-velocidade.test.ts`.
+- **Voz na grade certa:** sílabas do cantor quantizadas em colcheias/semicolcheias da batida local. Feel Good Inc.
+  (Difícil): precisão 48% → 54%; vídeo G (Difícil): cobertura 30% → 43%. As músicas sem voz não mudaram.
+- **Falsete e notas presas da voz viram notas longas**, terminando onde a voz termina.
+- **Estilo e instrumentos** (PANNs CNN14 no servidor): ainda sem medição de acerto em escala; a primeira rodada na
+  nuvem mostra o estilo de cada música no registro, ao lado do título, para conferência.
 
 ## O que este relatório não mede (limites)
 

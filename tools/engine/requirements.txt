@@ -4,5 +4,6 @@ scipy>=1.13
 librosa>=0.11      # ISC: onsets, espectro, pYIN (altura)
 soundfile>=0.12
 onnxruntime>=1.18  # MIT: separação MDX-Net (KUIELab, MIT) quando o Demucs não está disponível
+# Estilo e instrumentos (PANNs CNN14, MIT; precisa de torch): pip install panns-inference==0.1.1 torchlibrosa==0.1.0 matplotlib
 # Separação Demucs (MIT, recomendada), com PyTorch para CPU:
 #   pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install demucs==4.0.1

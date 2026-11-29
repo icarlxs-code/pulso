@@ -34,7 +34,7 @@ def precisa(charts: dict) -> bool:
 def processar_nuvem(limite: int = 20, separador: str = 'auto', gravar: bool = False) -> None:
     from .__main__ import processar
 
-    rows = json.loads(_req('GET', '/rest/v1/songs?select=id,charts,audio_path&order=created_at.desc&limit=500'))
+    rows = json.loads(_req('GET', '/rest/v1/songs?select=id,charts,audio_path,meta&order=created_at.desc&limit=500'))
     fila = [r for r in rows if precisa(r.get('charts'))][:limite]
     print(f'{len(rows)} músicas na nuvem; {len(fila)} para processar; {"GRAVANDO" if gravar else "simulação (nada é gravado)"}')
     for r in fila:
@@ -45,7 +45,7 @@ def processar_nuvem(limite: int = 20, separador: str = 'auto', gravar: bool = Fa
                 with open(audio, 'wb') as f:
                     f.write(_req('GET', f'/storage/v1/object/public/{BUCKET}/{r["audio_path"]}'))
                 res = processar(audio, tmp, ident, separador)
-                print(ident, json.dumps(res, ensure_ascii=False))
+                print(ident, (r.get('meta') or {}).get('title', '?'), '-', (r.get('meta') or {}).get('artist', '?'), json.dumps(res, ensure_ascii=False))
                 if not gravar:
                     continue
                 charts = json.load(open(os.path.join(tmp, 'charts.json')))
@@ -64,5 +64,13 @@ def processar_nuvem(limite: int = 20, separador: str = 'auto', gravar: bool = Fa
                 v = ', '.join(sorted({c.get('version', '?') for c in (depois[0].get('charts') or {}).values()})) if depois else '?'
                 ok = bool(linhas) and f'+motor{VERSAO}' in v
                 print(ident, 'GRAVADO' if ok else 'NÃO GRAVADO (a nuvem recusou a alteração)', '| antes:', antes, '| agora:', v)
+                # estilo e instrumentos vão para os dados da música (o app mostra na tela da música)
+                analise = json.load(open(os.path.join(tmp, 'analise.json')))
+                if analise.get('estilo') and r.get('meta') is not None:
+                    meta = dict(r['meta'])
+                    meta['estilo'] = analise['estilo']['estilo']
+                    meta['instrumentos'] = [i['nome'] for i in analise['estilo']['instrumentos']]
+                    _req('PATCH', f'/rest/v1/songs?id=eq.{ident}', json.dumps({'meta': meta}).encode(),
+                         {'Content-Type': 'application/json', 'Prefer': 'return=minimal'})
         except Exception as e:  # uma música com problema não para as outras
             print(ident, 'falhou:', type(e).__name__, e)

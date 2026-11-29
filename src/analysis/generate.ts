@@ -23,7 +23,12 @@ import { GENERATOR_VERSION } from './version';
 import { PESOS } from './pesos';
 
 interface Level {
-  /** Teclas por segundo na energia média da música. */
+  /**
+   * Fração dos eventos musicais reais de cada compasso que viram tecla (a quantidade de notas vem da própria
+   * música: compasso cheio de ataques → muitas teclas; compasso calmo → poucas).
+   */
+  share: number;
+  /** Teto de teclas por segundo (jogabilidade), não meta. */
   density: number;
   /** Intervalo mínimo entre duas teclas quaisquer (s). */
   minGap: number;
@@ -50,17 +55,20 @@ interface Profile {
 const CARD: SwipeDir[] = ['up', 'down', 'left', 'right'];
 const ALL8: SwipeDir[] = [...CARD, 'upLeft', 'upRight', 'downLeft', 'downRight'];
 
-const lv = (density: number, minGap: number, divs: number[], swipe: number, double: number): Level => ({ density, minGap, divs, swipe, double });
+const lv = (share: number, density: number, minGap: number, divs: number[], swipe: number, double: number): Level => ({ share, density, minGap, divs, swipe, double });
+
+/** Escala global das frações (ajuste fino nas medições contra a referência). */
+export const DENSIDADE = { escala: 1 };
 
 // Densidades: Extremo dos vídeos = 4 a 7 teclas/s (média 5,5 no Du Hast); Difícil e Normal em degraus abaixo.
 export const PROFILES: Record<Difficulty, Profile> = {
   normal: {
     levels: [
-      lv(1.0, 0.42, [1], 0.05, 0),
-      lv(1.15, 0.4, [1], 0.06, 0),
-      lv(1.3, 0.36, [1, 2], 0.07, 0),
-      lv(1.5, 0.33, [1, 2], 0.08, 0.02),
-      lv(1.7, 0.3, [1, 2], 0.09, 0.03),
+      lv(0.5, 1.5, 0.42, [1], 0.05, 0),
+      lv(0.55, 1.72, 0.4, [1], 0.06, 0),
+      lv(0.6, 1.95, 0.36, [1, 2], 0.07, 0),
+      lv(0.65, 2.25, 0.33, [1, 2], 0.08, 0.02),
+      lv(0.7, 2.55, 0.3, [1, 2], 0.09, 0.03),
     ],
     threshold: 0.2,
     laneGap: 0.5,
@@ -72,11 +80,11 @@ export const PROFILES: Record<Difficulty, Profile> = {
   },
   hard: {
     levels: [
-      lv(1.9, 0.22, [1, 2], 0.08, 0.03),
-      lv(2.2, 0.2, [1, 2], 0.1, 0.04),
-      lv(2.5, 0.19, [1, 2, 3], 0.11, 0.05),
-      lv(2.8, 0.18, [1, 2, 4, 3], 0.12, 0.07),
-      lv(3.1, 0.17, [1, 2, 4, 3], 0.14, 0.08),
+      lv(0.55, 2.85, 0.22, [1, 2], 0.08, 0.03),
+      lv(0.6, 3.3, 0.2, [1, 2], 0.1, 0.04),
+      lv(0.65, 3.75, 0.19, [1, 2, 3], 0.11, 0.05),
+      lv(0.7, 4.2, 0.18, [1, 2, 4, 3], 0.12, 0.07),
+      lv(0.75, 4.65, 0.17, [1, 2, 4, 3], 0.14, 0.08),
     ],
     threshold: 0.12,
     laneGap: 0.2,
@@ -88,11 +96,11 @@ export const PROFILES: Record<Difficulty, Profile> = {
   },
   extreme: {
     levels: [
-      lv(3.6, 0.12, [1, 2, 4, 3], 0.1, 0.06),
-      lv(4.2, 0.11, [1, 2, 4, 3], 0.12, 0.08),
-      lv(4.8, 0.1, [1, 2, 4, 3], 0.14, 0.1),
-      lv(5.4, 0.095, [1, 2, 4, 3], 0.16, 0.12),
-      lv(6.0, 0.09, [1, 2, 4, 3], 0.18, 0.14),
+      lv(0.8, 5.4, 0.12, [1, 2, 4, 3], 0.1, 0.06),
+      lv(0.85, 6.3, 0.11, [1, 2, 4, 3], 0.12, 0.08),
+      lv(0.9, 7.2, 0.1, [1, 2, 4, 3], 0.14, 0.1),
+      lv(0.95, 8.1, 0.095, [1, 2, 4, 3], 0.16, 0.12),
+      lv(1.0, 9.0, 0.09, [1, 2, 4, 3], 0.18, 0.14),
     ],
     threshold: 0.05,
     laneGap: 0.165,
@@ -236,17 +244,6 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
   for (let s = Math.floor(start); s < end; s++) played.push(energyAt(s));
   played.sort((p, q) => p - q);
   const eRef = played.length ? played[Math.floor(played.length * 0.85)] || 1 : 1;
-  const eMean = played.length ? played.reduce((x, y) => x + y, 0) / played.length / eRef : 0.7;
-  const energyF = (t0: number, t1: number) => {
-    let s = 0, n = 0;
-    for (let k = Math.floor(t0); k <= Math.floor(t1); k++) {
-      s += energyAt(k);
-      n++;
-    }
-    const e = n ? s / n / eRef : 0.7;
-    // energia média → 1; trechos calmos ficam com menos teclas, os fortes com mais
-    return Math.min(1.2, Math.max(0.45, 1 + (e - eMean) * 0.9));
-  };
 
   // ---------------- fases: nos pontos em que a música muda de energia, em início de compasso
   const stageTimes = chooseStages(a, start, end, barStart, barOf);
@@ -254,7 +251,7 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
   const clear = d === 'normal' ? 0.7 : 0.45;
 
   // ---------------- candidatos com pontuação musical
-  type C = { o: Onset; score: number };
+  type C = { o: Onset; score: number; allowed: boolean };
   const byBar = new Map<number, C[]>();
   // bônus de quem conduz cada compasso (motor de faixas)
   const fgByBar = new Map<number, Record<string, number>>();
@@ -309,7 +306,7 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
       if (!inDivs) score -= 1.5;
       const bar = barOf(o.t);
       if (!byBar.has(bar)) byBar.set(bar, []);
-      byBar.get(bar)!.push({ o, score });
+      byBar.get(bar)!.push({ o, score, allowed: inDivs });
       continue;
     }
     if (o.strength < P.threshold * (drum ? 0.7 : 1)) continue;
@@ -332,10 +329,10 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     if (o.sustain >= P.holdMinS && o.kind === 'melodic') score += 0.1;
     const bar = barOf(o.t);
     if (!byBar.has(bar)) byBar.set(bar, []);
-    byBar.get(bar)!.push({ o, score });
+    byBar.get(bar)!.push({ o, score, allowed: true });
   }
 
-  // ---------------- escolha compasso a compasso (densidade da fase × energia do trecho)
+  // ---------------- escolha compasso a compasso (fração dos eventos reais do compasso, conforme a fase)
   const chosen: Onset[] = [];
   const times: number[] = [];
   const insertSorted = (t: number) => {
@@ -361,7 +358,15 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     const t1 = Math.min(end, barStart(bar + 1));
     const span = Math.max(0.2, t1 - t0);
     const lvl = P.levels[Math.min(P.levels.length - 1, stageOf((t0 + t1) / 2))];
-    const quota = lvl.density * span * energyF(t0, t1) + carry;
+    // eventos musicais reais do compasso: ataques claros na grade da fase (ou sílabas da voz quando ela
+    // conduz), contados uma vez por instante (70 ms)
+    const evTimes = list
+      .filter((c) => c.allowed && c.o.strength >= 0.15)
+      .map((c) => c.o.t)
+      .sort((x, y) => x - y)
+      .filter((t, k, arr) => k === 0 || t - arr[k - 1] >= 0.07);
+    const cap = lvl.density * span;
+    const quota = Math.min(cap, lvl.share * DENSIDADE.escala * evTimes.length) + carry;
     const want = Math.floor(quota);
     let got = 0;
     for (const c of list) {
@@ -494,7 +499,16 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     if (holdLen > 0) {
       n.k = 'hold';
       n.e = round6(beatOf(t + holdLen));
-      if (d !== 'normal' && holdLen >= 1.0 && hash01(t, 2) < P.curveRate) {
+      // a voz deslizou durante a nota segurada (sobe/desce 1,5 semitom ou mais): a nota longa faz a curva para
+      // a pista do lado para onde a melodia foi, como o dedo acompanhando a voz
+      const glide = o.pitch !== undefined && o.pitchEnd !== undefined ? o.pitchEnd - o.pitch : 0;
+      const glideTarget = Math.max(0, Math.min(2, lane + Math.sign(glide)));
+      const sideOk = (x: number) => (thumb === 0 ? x <= 1 : x >= 1);
+      if (d !== 'normal' && measured && Math.abs(glide) >= 1.5 && holdLen >= 0.6 && glideTarget !== lane && sideOk(glideTarget)) {
+        const m0 = b + (n.e - b) * 0.35, m1 = b + (n.e - b) * 0.75;
+        n.p = [[round6(m0), lane], [round6(m1), glideTarget]];
+        x1 = glideTarget;
+      } else if (d !== 'normal' && holdLen >= 1.0 && hash01(t, 2) < P.curveRate) {
         // curva para a pista vizinha, sem cruzar o lado do outro polegar
         const target = lane === 1 ? (thumb === 0 ? 0 : 2) : 1;
         const m0 = b + (n.e - b) * 0.3, m1 = b + (n.e - b) * 0.7;
@@ -558,6 +572,7 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
       ...(tempo.changes.length ? { changes: tempo.changes.map((c) => ({ beat: c.beat, bpm: Math.round(c.bpm * 1e6) / 1e6 })) } : {}),
     },
     duration: round6(a.duration),
+    refSound: round6(a.firstSound),
     notes: repair(notes.sort((p, q) => p.b - q.b || p.l - q.l), 60 / a.bpm, P.laneGap),
   };
   // garantia final: sem erros de jogabilidade
@@ -621,8 +636,16 @@ function chooseStages(a: Analysis, start: number, end: number, barStart: (k: num
 /** Fim da partida: a música inteira se for curta; senão um ponto calmo entre 80 e 100 s. */
 export function chooseEnd(a: Analysis): number {
   const full = a.duration - 1.2;
-  if (a.duration <= 105) return full;
-  const lo = 80, hi = Math.min(100, a.duration - 9);
+  // a música inteira, como nos vídeos de referência (Du Hast 2 min, Rush E 2,5 min); só as muito longas
+  // (mais de 4 min) terminam num ponto calmo perto de 3:30
+  if (a.duration <= 240) return full;
+  return chooseCalmEnd(a, 195, 225);
+}
+
+function chooseCalmEnd(a: Analysis, lo: number, hiMax: number): number {
+  const full = a.duration - 1.2;
+  if (a.duration <= lo + 10) return full;
+  const hi = Math.min(hiMax, a.duration - 9);
   const strong = a.onsets.filter((o) => o.strength > 0.3).map((o) => o.t);
   const density = (t: number) => strong.filter((x) => x > t - 3 && x < t + 3).length / 6;
   const energy = (t: number) => {
@@ -636,7 +659,7 @@ export function chooseEnd(a: Analysis): number {
   const maxD = Math.max(1, ...cands.map(density));
   let best = cands[0], bestSc = Infinity;
   for (const t of cands) {
-    const sc = energy(t) + density(t) / maxD + (Math.abs(t - 90) / 40) * 0.3;
+    const sc = energy(t) + density(t) / maxD + (Math.abs(t - (lo + hi) / 2) / 40) * 0.3;
     if (sc < bestSc) { bestSc = sc; best = t; }
   }
   return best;

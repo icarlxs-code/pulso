@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { ToastHost } from '../ui/toast';
-import { installHistory, useNav, type Route } from './nav';
+import { installHistory, onRouteChange, useNav, type Route } from './nav';
+import { audio } from './store';
 import { Splash } from '../screens/Splash';
 import { Onboarding } from '../screens/Onboarding';
 import { Home } from '../screens/Home';
@@ -52,6 +53,15 @@ function render(route: Route) {
 export function App() {
   const nav = useNav();
   useEffect(() => installHistory(), []);
+  // som de troca de tela: sopro subindo ao avançar, mais grave ao voltar (a partida tem os próprios sons)
+  useEffect(
+    () =>
+      onRouteChange((from, to, dir) => {
+        if (from.name === 'game' || from.name === 'splash' || to.name === 'game' || to.name === 'results') return;
+        audio.playSfx('swoosh', 'ui', 0, dir === 'back' ? 0.8 : 1);
+      }),
+    [],
+  );
   const route = nav.stack[nav.stack.length - 1];
   const key = `${nav.stack.length}-${route.name}`;
   const wide = route.name === 'game';

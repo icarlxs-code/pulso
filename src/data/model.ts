@@ -26,6 +26,10 @@ export interface Settings {
   unlockAll: boolean;
   /** Ajuste fino automático da latência do som pelos toques de cada partida. */
   autoCalibrate?: boolean;
+  /** Quanto o ajuste automático já moveu (ms), somado ao som e à imagem; limitado a ±60 ms. */
+  autoOffsetMs?: number;
+  /** Versão da correção de sincronia aplicada neste aparelho. */
+  syncFix?: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {

@@ -90,3 +90,18 @@ describe('voz na grade', async () => {
     expect(quantizeVocal(slow, 1 + 0.8 * 7 + 0.29)).toBeCloseTo(1 + 0.8 * 7 + 0.29, 6);
   });
 });
+
+describe('quantidade de notas vem da própria música', () => {
+  it('música rápida e cheia tem bem mais notas por segundo que música lenta e esparsa', () => {
+    const perSec = (id: string, d: 'normal' | 'hard' | 'extreme') => {
+      const tr = makeTestTrack(id);
+      const a = analyze(tr.pcm, tr.sampleRate);
+      const c = parseChart(generateChart(a, d, id) as RawChart);
+      const ns = c.notes.filter((n) => n.kind !== 'stage');
+      return ns.length / (ns[ns.length - 1].t - ns[0].t);
+    };
+    for (const d of ['normal', 'hard', 'extreme'] as const) {
+      expect(perSec('rapidos', d)).toBeGreaterThan(perSec('melodia', d) * 1.25);
+    }
+  });
+});

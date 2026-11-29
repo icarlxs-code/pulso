@@ -55,8 +55,10 @@ música (arquivo) ──FFmpeg──► mistura 44,1 kHz
 - **Um motor de decisão só.** O mesmo `generate.ts` roda no aparelho (só a mistura) e no servidor (com
   faixas). A diferença são as informações de cada ataque.
 - **Análise pesada fora da partida.** O jogo só carrega charts prontos. O processamento das músicas da nuvem é
-  `python -m motor nuvem`, que só simula por padrão e só grava com `--gravar`. Ele não foi ligado sozinho:
-  rodar automático e gravar na nuvem de produção depende da sua aprovação.
+  `python -m motor nuvem` (só simula por padrão; grava com `--gravar`). **Ligado no automático com a aprovação
+  do dono do projeto:** o GitHub Actions (`.github/workflows/processar-musicas.yml`) roda a cada 30 minutos,
+  processa as músicas que ainda não têm charts da versão atual do motor e confirma cada gravação lendo de volta
+  da nuvem (GRAVADO / NÃO GRAVADO no registro). Subir a versão do motor (`VERSAO`) refaz todas.
 - **Prioridade dos charts.** Um chart corrigido à mão (`+editado`) nunca é trocado. Um chart do motor (`+motor`)
   nunca é refeito no aparelho. Os demais são refeitos no aparelho quando o gerador muda de versão.
 
@@ -79,12 +81,43 @@ música (arquivo) ──FFmpeg──► mistura 44,1 kHz
 - **Calibração independente:**
   - som (julgamento) e imagem (desenho), guardados por saída de áudio (alto-falante, fone com fio, Bluetooth);
   - latência de entrada: o carimbo de cada toque é convertido para o tempo do áudio, sem esperar o quadro;
-  - **novo: ajuste fino automático.** Depois de cada partida, se os toques mostram um desvio consistente (30 ou
-    mais toques, dispersão de até 45 ms, mediana de 8 ms ou mais), metade dele é corrigida na calibração da saída
-    atual, até ±25 ms por partida. Assim a calibração converge para o aparelho e o fone de cada jogador.
-    Desligável em Ajustes.
+  - **ajuste fino automático.** Depois de cada partida, se os toques mostram um desvio consistente (30 ou mais
+    toques, dispersão de até 45 ms, mediana de 8 ms ou mais), metade dele é corrigida, até ±25 ms por partida e
+    **±60 ms no total**. Desligável em Ajustes.
+  - **correção (teclas atrasadas em relação ao grave e à caixa):** a versão anterior do ajuste automático movia só
+    o julgamento. Como o desenho usa o mesmo deslocamento, quem tocava um pouco atrasado empurrava as teclas para
+    depois do som, tocava mais atrasado ainda e o ajuste crescia sem limite. Agora o ajuste move julgamento e
+    imagem juntos (a tecla continua chegando na linha no instante do som), tem teto, e quem tinha o ajuste antigo
+    teve a calibração automática zerada uma vez (`syncFix` em `src/app/store.ts`). A calibração feita à mão é
+    mantida.
+  - **deslocamento do decodificador:** o motor grava no chart o instante do primeiro som da música (`refSound`,
+    primeira amostra acima de −30 dBFS da mistura em mono). Ao tocar, o aparelho mede o mesmo ponto no áudio
+    que ele decodificou e corrige a diferença (até ±120 ms): o MP3 decodificado no celular às vezes começa
+    dezenas de milissegundos antes ou depois do decodificado no servidor.
 
-## 6. Editor de charts
+## 6. Estilo, instrumentos, voz e quantidade de notas (versão 1.2 do motor, gerador 5.0)
+
+- **Estilo e instrumentos:** quem decide é um modelo treinado, o PANNs CNN14 (MIT, treinado no AudioSet do Google,
+  527 classes, entre elas estilos e instrumentos), ouvindo seis trechos de 10 s espalhados pela música
+  (`tools/engine/motor/estilo.py`). Um classificador só por ritmo, testado em 7 músicas conhecidas, errou 6 e foi
+  descartado. Forró e pagode não existem como classe no AudioSet: saem das pistas de sanfona, pandeiro e
+  cavaquinho junto com "música latino-americana". A voz conta como instrumento; a lista junta o modelo e a
+  energia das faixas separadas. Roda no servidor (o modelo tem ~330 MB); a tela da música mostra o estilo quando
+  a confiança passa de 25% e a lista de instrumentos.
+- **Falsete vira nota longa:** trecho no alto da extensão do cantor (15% mais agudo), com 0,35 s ou mais e altura
+  estável, é marcado como sustentado; o gerador transforma em nota de segurar que termina onde a voz termina.
+- **Continuação de nota (melisma) junta na sílaba anterior** em vez de virar uma tecla nova.
+- **Quantidade de notas de cada música:** não existe mais cota fixa por dificuldade. Em cada compasso o gerador
+  conta os eventos reais da música (ataques com força, na grade permitida da dificuldade, sem repetidos a menos de
+  70 ms) e coloca uma fração deles, que sobe a cada fase: Normal 50–70% dos eventos que caem em semínimas e
+  colcheias, Difícil 55–75% até tercinas e semicolcheias, Extremo 80–100% de todos, sempre com teto de densidade
+  e distância mínima entre teclas. Fácil, médio e extremo ficam diferentes de verdade. Música calma
+  dá menos notas, música agitada dá mais; nas músicas processadas o Extremo ficou entre 151 e 619 notas e o
+  Normal entre 50 e 216.
+- **Música inteira:** até 4 minutos o chart vai até o fim da música; acima disso termina num trecho calmo entre
+  3min15 e 3min45.
+
+## 7. Editor de charts
 
 Fica em Ajustes → Editor de charts. Mostra:
 - onda, espectrograma, energia e eventos de cada faixa (voz, bateria, baixo, outros; altura = força,
@@ -98,6 +131,6 @@ Permite:
 - conferir dois polegares e sobreposições;
 - gravar no aparelho e na nuvem (`+editado`), exportar em JSON e carregar a análise do motor de um arquivo.
 
-## 7. Como rodar o motor
+## 8. Como rodar o motor
 
 Ver `tools/engine/README.md`.

@@ -3,6 +3,7 @@ import { back, navigate, type ResultsData } from '../app/nav';
 import { audio, useApp } from '../app/store';
 import { coverUrl } from '../data/catalog';
 import { ACHIEVEMENTS } from '../data/progression';
+import { starRate } from '../game/audio/sfx';
 import { DIFFICULTY_RULES, MEDALS } from '../game/engine/rules';
 import { gradeFor } from '../game/engine/scoring';
 import { formatScore } from '../game/render/Playfield';
@@ -38,15 +39,40 @@ export function Results({ data }: { data: ResultsData }) {
   const rules = DIFFICULTY_RULES[difficulty];
   const shown = useCountUp(stats.score, 1600, reduce);
   const counting = shown < stats.score;
-  const liveGrade = gradeFor(shown, difficulty, stats.completed);
+  const liveGrade = gradeFor(shown, difficulty, stats.completed, stats.completed && stats.counts.miss === 0);
   const [phase2, setPhase2] = useState(reduce);
   const played = useRef(false);
+  const lastTick = useRef(0);
+  const starsLit = useRef(0);
+
+  // sons da contagem: tique cada vez mais agudo enquanto os pontos sobem e um sino a cada estrela que acende
+  useEffect(() => {
+    if (reduce || !counting) return;
+    const now = performance.now();
+    if (now - lastTick.current >= 65) {
+      lastTick.current = now;
+      audio.playSfx('count', 'ui', 0, 0.9 + 0.6 * (shown / Math.max(1, stats.score)));
+    }
+  }, [shown, counting, reduce, stats.score]);
+  useEffect(() => {
+    if (reduce) return;
+    if (liveGrade.stars > starsLit.current) {
+      // várias estrelas de uma vez (sem erros já garante 3): uma nota atrás da outra
+      const base = audio.context?.currentTime ?? 0;
+      for (let k = starsLit.current; k < liveGrade.stars; k++) {
+        audio.playSfx('star', 'ui', base ? base + (k - starsLit.current) * 0.09 : 0, starRate(k));
+      }
+      starsLit.current = liveGrade.stars;
+    }
+  }, [liveGrade.stars, reduce]);
 
   useEffect(() => {
     if (!counting && !played.current) {
       played.current = true;
       const t = window.setTimeout(() => setPhase2(true), reduce ? 0 : 250);
-      if (summary.medal || summary.newBest) audio.playSfx('stage', 'ui');
+      // medalha ou recorde: assinatura curta; sem nada novo, só um acorde de fechamento
+      if (summary.medal || summary.newBest) audio.playSfx('medal', 'ui', 0);
+      else if (!reduce) audio.playSfx('stage', 'ui');
       return () => window.clearTimeout(t);
     }
   }, [counting, reduce, summary.medal, summary.newBest]);

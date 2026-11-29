@@ -177,13 +177,15 @@ export interface Grade {
 }
 
 /** Estrelas e medalha para uma pontuação. Concluir a música já garante ★1. [APK] */
-export function gradeFor(score: number, difficulty: Difficulty, completed = true): Grade {
+export function gradeFor(score: number, difficulty: Difficulty, completed = true, fullCombo = false): Grade {
   const rules = DIFFICULTY_RULES[difficulty];
   const fraction = score / rules.displayMax;
   let stars = 0;
   rules.starFractions.forEach((f, i) => {
     if (i === 0 ? completed : fraction >= f) stars = i + 1;
   });
+  // acertou todas as notas da música (sem nenhum erro): no mínimo ★3
+  if (completed && fullCombo) stars = Math.max(stars, 3);
   let medal: MedalId | null = null;
   if (stars === 5) for (const m of MEDALS) if (fraction >= m.fraction) medal = m.id;
   let next: Grade['next'] = null;

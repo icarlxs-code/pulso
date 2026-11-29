@@ -117,6 +117,8 @@ export interface Chart {
   notes: Note[];
   /** Duração do áudio (s), usada para validação e fim de partida. */
   duration: number;
+  /** Primeiro som no áudio analisado (s): referência para corrigir o deslocamento do decodificador. */
+  refSound?: number;
 }
 
 /** Resultado consolidado de uma tentativa, vindo do motor (nunca simulado pela interface). */

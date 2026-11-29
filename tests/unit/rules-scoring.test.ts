@@ -60,14 +60,15 @@ describe('sequência e multiplicador', () => {
     expect(tr.apply('perfect').multiplierBefore).toBe(2);
   });
 
-  it('ÓTIMO reduz um nível da sequência (esfria) e BOM mantém', () => {
+  it('toda nota acertada soma na sequência (ÓTIMO e BOM também); só o erro derruba', () => {
     const tr = new StreakTracker(ext, 'reset');
     for (let i = 0; i < 60; i++) tr.apply('perfectPlus');
     tr.apply('good');
-    expect(tr.streak).toBe(60);
+    expect(tr.streak).toBe(61);
     tr.apply('great');
-    expect(tr.streak).toBeLessThan(60);
-    expect(tr.intensity()).toBeLessThan(0.5);
+    expect(tr.streak).toBe(62);
+    tr.apply('miss');
+    expect(tr.streak).toBe(0);
   });
 
   it('erro zera (reset) ou volta um marco (dropLevel)', () => {
@@ -120,10 +121,13 @@ describe('pontuação', () => {
   it('dá estrelas e medalhas pelas frações da pontuação máxima', () => {
     expect(gradeFor(0, 'extreme').stars).toBe(1);
     expect(gradeFor(0, 'extreme', false).stars).toBe(0);
-    expect(gradeFor(20_000, 'extreme').stars).toBe(2);
-    expect(gradeFor(49_999, 'extreme').stars).toBe(2);
-    expect(gradeFor(17_500, 'normal').stars).toBe(3); // 35% no Normal
-    expect(gradeFor(95_000, 'extreme').stars).toBe(5);
+    expect(gradeFor(40_000, 'extreme').stars).toBe(2);
+    expect(gradeFor(59_999, 'extreme').stars).toBe(2);
+    expect(gradeFor(30_000, 'normal').stars).toBe(3); // 60%
+    expect(gradeFor(80_000, 'extreme').stars).toBe(4);
+    expect(gradeFor(93_000, 'extreme').stars).toBe(5);
+    // acertou todas as notas (sem erro), mesmo com tempo folgado: no mínimo ★3
+    expect(gradeFor(30_000, 'extreme', true, true).stars).toBe(3);
     expect(gradeFor(98_217, 'extreme').medal).toBe('platina'); // video_01
     expect(gradeFor(98_217, 'extreme').next?.score).toBe(99_000);
     expect(gradeFor(100_000, 'extreme').medal).toBe('diamante');
@@ -173,5 +177,53 @@ describe('cores', () => {
   it('transparência funciona em cor misturada (antes virava preto)', () => {
     expect(hexA(mixHex('#ff0000', '#0000ff', 0.5), 0.5)).toBe('rgba(128,0,128,0.5)');
     expect(hexA('#38bdf8', 1)).toBe('rgba(56,189,248,1)');
+  });
+});
+
+describe('pontuação justa', async () => {
+  const { GameSession } = await import('../../src/game/engine/session');
+  const { makeChart, at } = await import('./helpers');
+  const notes = Array.from({ length: 200 }, (_, i) => ({ b: i * 0.5, l: (i % 3) as 0 | 1 | 2, k: 'tap' as const }));
+  const playAll = (offsetMs: number) => {
+    const s = new GameSession(makeChart(notes, 'extreme'));
+    notes.forEach((n, i) => {
+      s.pointerDown(i + 1, at(n.b) + offsetMs / 1000, n.l);
+      s.pointerUp(i + 1, at(n.b) + offsetMs / 1000 + 0.05, n.l);
+    });
+    s.update(at(200) + 1);
+    return s;
+  };
+  it('acertar todas as notas nunca dá 1 estrela: no tempo ★5, um pouco fora ★4, bem folgado ★3', () => {
+    const { gradeFor: g } = { gradeFor };
+    const exato = playAll(0), perto = playAll(55), folgado = playAll(150);
+    for (const s of [exato, perto, folgado]) expect(s.counts.miss).toBe(0);
+    const stars = (s: InstanceType<typeof GameSession>) => g(s.score, 'extreme', true, s.counts.miss === 0).stars;
+    expect(stars(exato)).toBe(5);
+    expect(stars(perto)).toBeGreaterThanOrEqual(4);
+    expect(stars(folgado)).toBeGreaterThanOrEqual(3);
+    // o multiplicador chega ao ×5 mesmo com tempo folgado
+    expect(folgado.multiplier).toBe(5);
+  });
+});
+
+describe('reconhecimento de arrasto', async () => {
+  const { FlickRecognizer } = await import('../../src/game/engine/gesture');
+  it('toque com o polegar rolando um pouco não vira arrasto; arrasto de verdade sim', () => {
+    const r = new FlickRecognizer({ minDistance: 30 });
+    r.down(1, 100, 500, 0);
+    expect(r.move(1, 104, 506, 30)).toBeNull();
+    expect(r.move(1, 108, 512, 60)).toBeNull();
+    expect(r.up(1, 110, 515, 90)).toBeNull(); // rolou 18 px ao soltar
+    r.down(2, 100, 500, 0);
+    expect(r.move(2, 100, 480, 20)).toBeNull();
+    const f = r.move(2, 100, 466, 40); // 34 px para cima em 40 ms
+    expect(f && Math.round(f.angle)).toBe(90);
+  });
+  it('deslize lento do dedo parado não vira arrasto', () => {
+    const r = new FlickRecognizer({ minDistance: 30 });
+    r.down(1, 100, 500, 0);
+    let fired = null;
+    for (let k = 1; k <= 40; k++) fired = fired ?? r.move(1, 100 + k, 500, k * 20); // 40 px em 800 ms
+    expect(fired).toBeNull();
   });
 });

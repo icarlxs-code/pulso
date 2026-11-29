@@ -22,6 +22,9 @@ export interface SongMeta {
   charts: Record<Difficulty, { file: string; notes: number; version: string }>;
   license: { status: string; type: string; notes: string };
   credits: string;
+  /** Estilo e instrumentos identificados pelo motor no servidor (modelo treinado + faixas separadas). */
+  estilo?: { id: string; nome: string; confianca: number; segundo?: string };
+  instrumentos?: string[];
   /** Música enviada pelo jogador: tudo fica no aparelho. */
   local?: { audioUrl: string; coverUrl: string; charts: Record<Difficulty, RawChart> };
 }

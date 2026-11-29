@@ -16,7 +16,7 @@ export interface InputOptions {
   /** Distância mínima do swipe em px CSS. */
   flickDistance(): number;
   /** Chamado em qualquer toque (ex.: "toque para começar"). Se retornar true, o toque não vai para o jogo. */
-  onAnyDown?(): boolean;
+  onAnyDown?(id: number, laneX: number, kind: 'touch' | 'mouse' | 'pen' | 'key'): boolean;
   haptics?(): boolean;
   /** Realce visual imediato ao encostar/soltar (antes de qualquer julgamento). */
   onPress?(id: number, laneX: number): void;
@@ -154,11 +154,11 @@ export class InputController {
 
   // ------------------------------------------------------------------ dedos (comum aos dois caminhos)
 
-  private fingerDown(id: number, cx: number, cy: number, ts: number): void {
+  private fingerDown(id: number, cx: number, cy: number, ts: number, kind: 'touch' | 'mouse' | 'pen' = 'touch'): void {
     const [x, y] = this.toLocal(cx, cy);
     // mesmo id ainda ativo (a soltura anterior se perdeu): fecha o toque antigo antes de abrir o novo
     if (this.fingers.has(id)) this.fingerUp(id, cx, cy, ts, true);
-    const swallowed = !!this.opts.onAnyDown?.();
+    const swallowed = !!this.opts.onAnyDown?.(id, this.opts.laneXAt(x, y), kind);
     const live = !swallowed && this.enabled && !!this.target;
     this.fingers.set(id, { x, y, sent: live });
     this.recognizer.setMinDistance(this.opts.flickDistance());
@@ -246,7 +246,7 @@ export class InputController {
   private onPointerDown = (ev: PointerEvent): void => {
     if (ev.pointerType === 'touch' && this.touchMode) return;
     ev.preventDefault();
-    this.fingerDown(ev.pointerId, ev.clientX, ev.clientY, ev.timeStamp);
+    this.fingerDown(ev.pointerId, ev.clientX, ev.clientY, ev.timeStamp, ev.pointerType === 'mouse' ? 'mouse' : ev.pointerType === 'pen' ? 'pen' : 'touch');
   };
 
   private onPointerMove = (ev: PointerEvent): void => {
@@ -270,7 +270,7 @@ export class InputController {
     const lane = LANE_KEYS[ev.code];
     const angle = FLICK_KEYS[ev.code];
     if (lane === undefined && angle === undefined) return;
-    if (this.opts.onAnyDown?.()) {
+    if (this.opts.onAnyDown?.(900 + (lane ?? 1), lane ?? 1, 'key')) {
       ev.preventDefault();
       return;
     }

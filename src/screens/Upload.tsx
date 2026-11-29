@@ -10,12 +10,21 @@ import type { Difficulty } from '../game/engine/types';
 import { Button, ScreenHeader } from '../ui/components';
 import { Icon } from '../ui/icons';
 
-type LiveOnset = { t: number; band: 'low' | 'mid' | 'high'; s: number; sus: number };
+type LiveOnset = { t: number; band: 'low' | 'mid' | 'high'; kind?: string; s: number; sus: number };
 type Phase = 'idle' | 'decoding' | 'analyzing' | 'saving' | 'done' | 'error';
 type SongResult = { id: string; bpm: number; counts: Record<Difficulty, number>; steady: boolean };
 
-const BAND_COLOR = { low: '#f472b6', mid: '#22d3ee', high: '#fde047' } as const;
-const BAND_ROW = { low: 0.78, mid: 0.5, high: 0.22 } as const;
+// famílias de instrumento: voz e melodia, bateria e percussão, baixo
+type Family = 'melodia' | 'bateria' | 'baixo';
+const FAMILY_COLOR: Record<Family, string> = { melodia: '#7dff9b', bateria: '#ff5b7f', baixo: '#c86bff' };
+const FAMILY_ROW: Record<Family, number> = { melodia: 0.22, bateria: 0.5, baixo: 0.78 };
+const familyOf = (o: { band: 'low' | 'mid' | 'high'; kind?: string }): Family => {
+  const k = o.kind;
+  if (k === 'kick' || k === 'snare' || k === 'hihat' || k === 'cymbal') return 'bateria';
+  if (k === 'bass') return 'baixo';
+  if (k) return 'melodia';
+  return o.band === 'low' ? 'baixo' : o.band === 'high' ? 'bateria' : 'melodia';
+};
 
 function hashHue(s: string): number {
   let h = 0;
@@ -190,8 +199,9 @@ export function Upload() {
       for (const o of onsetsRef.current) {
         const x = (o.t / durRef.current) * W;
         if (x > scan + 1) continue;
-        const y = BAND_ROW[o.band] * H;
-        g.fillStyle = BAND_COLOR[o.band];
+        const fam = familyOf(o);
+        const y = FAMILY_ROW[fam] * H;
+        g.fillStyle = FAMILY_COLOR[fam];
         g.globalAlpha = 0.35 + 0.65 * o.s;
         const w = o.sus >= 0.45 ? Math.max(3, (o.sus / durRef.current) * W) : 3;
         g.fillRect(x, y - 3, w, 6);
@@ -309,7 +319,7 @@ export function Upload() {
           hard: { file: '', notes: counts.hard, version: done.charts.hard.version },
           extreme: { file: '', notes: counts.extreme, version: done.charts.extreme.version },
         },
-        license: { status: 'uso pessoal', type: 'Arquivo do próprio jogador', notes: 'Fica só neste aparelho.' },
+        license: { status: 'uso pessoal', type: 'Arquivo do próprio jogador', notes: 'Enviada pelo jogador.' },
         credits: 'Arquivo do jogador',
       };
       // capa: a escolhida pelo jogador; senão um quadro do vídeo; senão a gerada a partir da onda
@@ -349,8 +359,9 @@ export function Upload() {
     <main className="screen upload">
       <ScreenHeader title="Enviar música" onBack={() => back()} />
       <p className="prose">
-        Escolha uma música do seu aparelho. O HIQUESTAR escuta os graves, médios e agudos, encontra cada batida e cria as
-        notas nas três dificuldades. Sons esticados viram notas longas. A música fica só neste aparelho.
+        Escolha uma música do seu aparelho. O HIQUESTAR escuta a bateria, o baixo, a voz e a melodia, encontra cada
+        batida e cria as notas nas três dificuldades. Sons esticados e falsetes viram notas longas. A música entra na
+        coleção do jogo e, em até 30 minutos, o servidor separa voz e instrumentos e refaz as notas.
       </p>
       <label className={`pick${busy ? ' is-busy' : ''}`}>
         <input
@@ -400,10 +411,15 @@ export function Upload() {
           )}
           <canvas ref={canvasRef} className="analysis__canvas" aria-label="Notas encontradas na música" role="img" />
           <div className="analysis__legend">
-            <span><i style={{ background: BAND_COLOR.high }} /> Agudos</span>
-            <span><i style={{ background: BAND_COLOR.mid }} /> Médios</span>
-            <span><i style={{ background: BAND_COLOR.low }} /> Graves</span>
+            <span><i style={{ background: FAMILY_COLOR.melodia }} /> Voz e melodia</span>
+            <span><i style={{ background: FAMILY_COLOR.bateria }} /> Bateria e percussão</span>
+            <span><i style={{ background: FAMILY_COLOR.baixo }} /> Baixo</span>
           </div>
+          <p className="prose upload__hint" style={{ margin: 0 }}>
+            No aparelho a análise já separa bateria, baixo e melodia. Em até 30 minutos o servidor separa a voz do cantor
+            de cada instrumento (voz, bateria, baixo, guitarra/teclado), identifica o estilo e refaz as notas seguindo cada
+            sílaba cantada.
+          </p>
           <div className="pbar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
             <div className="pbar__fill" style={{ width: `${progress * 100}%` }} />
           </div>

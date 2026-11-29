@@ -186,18 +186,45 @@ def voz(y: np.ndarray, y44: np.ndarray, clar: np.ndarray) -> tuple[list, list, d
         notas = _amostra(tp, midi, t0, t1)
         notas = notas[~np.isnan(notas)] if len(notas) else notas
         alt = float(np.median(notas)) if len(notas) else None
-        estab = float(np.mean(np.abs(notas - alt) < 0.5)) if len(notas) and alt is not None else 0.0
+        # estabilidade com folga de vibrato (±0,8 semitom): vogal segurada com vibrato continua sustentada
+        estab = float(np.mean(np.abs(notas - alt) < 0.8)) if len(notas) and alt is not None else 0.0
         faixa = float(np.ptp(notas)) if len(notas) > 2 else 0.0
+        alt_fim = float(np.median(notas[-max(1, len(notas) // 3):])) if len(notas) >= 3 else alt
         t = refinar(y44, t0)
         ev.append({
             't': t, 'fim': t1, 'fonte': 'vocals', 'tipo': 'vocal',
             'forca': float(min(1.0, (0.5 * min(1.0, s) + 0.5 * pk / ref)) * (0.4 + 0.6 * clar[min(i, len(clar) - 1)])),
             'confianca': float(min(1.0, 0.3 + 0.4 * min(1.0, s) + 0.3 * (np.mean(_amostra(tp, prob, t0, t1)) if len(notas) else 0))),
-            'altura': alt, 'estabilidade': estab, 'duracao': dur,
-            'sustentada': bool(dur >= 0.45 and estab >= 0.55),
+            'altura': alt, 'alturaFim': alt_fim, 'estabilidade': estab, 'duracao': dur,
+            'sustentada': bool(dur >= 0.45 and estab >= 0.5),
             'melisma': bool(origem.get(i) == 'nota' or (faixa > 2.0 and dur >= 0.3 and estab < 0.55)),
             'silaba': True,
+            '_origem': origem.get(i, 'ataque'),
         })
+    # vogal que continua em outra nota sem consoante (melisma/deslize) é a mesma nota longa: junta, e a nota
+    # longa guarda para onde a voz foi (vira curva no chart)
+    juntos = []
+    for e in ev:
+        p = juntos[-1] if juntos else None
+        if p is not None and e['_origem'] == 'nota' and e['t'] - p['fim'] < 0.04 and p.get('altura') is not None:
+            p['fim'] = e['fim']
+            p['duracao'] = p['fim'] - p['t']
+            p['alturaFim'] = e.get('alturaFim') or e.get('altura') or p.get('alturaFim')
+            p['sustentada'] = bool(p['duracao'] >= 0.45)
+            p['melisma'] = True
+            continue
+        juntos.append(e)
+    ev = juntos
+    # falsete / nota aguda segurada: as notas mais altas do cantor (15% de cima) seguradas por 0,35 s ou mais
+    alturas = [e['altura'] for e in ev if e.get('altura') is not None]
+    if len(alturas) >= 10:
+        agudo = float(np.percentile(alturas, 85))
+        for e in ev:
+            if e.get('altura') is not None and e['altura'] >= agudo and e['duracao'] >= 0.35 and e['estabilidade'] >= 0.4:
+                e['sustentada'] = True
+                e['falsete'] = True
+    for e in ev:
+        e.pop('_origem', None)
     # sequências de sílabas rápidas
     for a in range(len(ev) - 2):
         if ev[a + 2]['t'] - ev[a]['t'] < 0.42:

@@ -2,6 +2,8 @@
 // performance.now() via getOutputTimestamp(), que já desconta a latência de saída do aparelho.
 // Nada de setInterval ou relógio de renderização para decidir o instante musical.
 
+import { SFX_NAMES, synthSfx, type SfxName } from './sfx';
+
 export type Bus = 'music' | 'sfx' | 'ui';
 
 export class AudioLoadError extends Error {
@@ -19,7 +21,7 @@ export interface LoadedTrack {
   decoderShift: number;
 }
 
-type Sfx = 'tick' | 'go' | 'tap' | 'ui' | 'stage' | 'miss';
+type Sfx = SfxName;
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -153,6 +155,14 @@ export class AudioEngine {
     return this.track;
   }
 
+  /** Corrige o deslocamento do decodificador pela referência do chart (primeiro som no áudio analisado). */
+  alignTo(refSound: number): number {
+    if (!this.track) return 0;
+    const shift = detectShiftMono(this.track.buffer, refSound);
+    this.track.decoderShift = shift;
+    return shift;
+  }
+
   get loaded(): LoadedTrack | null {
     return this.track;
   }
@@ -266,43 +276,49 @@ export class AudioEngine {
     return out;
   }
 
-  playSfx(name: Sfx, bus: Bus = 'sfx', when = 0): void {
+  /** Toca um efeito. `rate` muda a altura (estrelas e multiplicadores sobem de tom). */
+  playSfx(name: Sfx, bus: Bus = 'sfx', when = 0, rate = 1): void {
     if (!this.ctx) return;
-    const buf = this.sfx.get(name);
-    if (!buf) return;
+    let buf = this.sfx.get(name);
+    if (!buf) {
+      // ainda não ficou pronto na fila: gera agora (poucos milissegundos)
+      buf = this.makeSfx(name);
+      this.sfx.set(name, buf);
+    }
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
+    if (rate !== 1) src.playbackRate.value = rate;
     src.connect(this.buses[bus]);
     src.start(when || this.ctx.currentTime);
   }
 
-  /** Efeitos sintetizados na hora (sem arquivos externos). */
+  /**
+   * Efeitos sintetizados na hora (sem arquivos externos): ver sfx.ts. Gerados um por vez, fora do quadro
+   * atual, para o primeiro toque não travar a tela; os da partida primeiro. Durante a música só os da partida.
+   */
   private buildSfx(): void {
-    const ctx = this.ctx!;
-    const sr = ctx.sampleRate;
-    const make = (seconds: number, fn: (t: number) => number): AudioBuffer => {
-      const n = Math.floor(seconds * sr);
-      const b = ctx.createBuffer(1, n, sr);
-      const d = b.getChannelData(0);
-      for (let i = 0; i < n; i++) d[i] = fn(i / sr);
-      return b;
+    const order: Sfx[] = ['tap', 'tick', 'go', 'ui', 'miss', 'stage', 'mult', 'fire', 'complete', 'swoosh', 'count', 'star', 'medal'];
+    const queue = [...order, ...SFX_NAMES.filter((n) => !order.includes(n))];
+    const inGame = new Set<Sfx>(['tap', 'tick', 'go', 'miss', 'stage', 'mult', 'fire', 'complete']);
+    const step = () => {
+      if (!this.ctx || !queue.length) return;
+      if (this.playing && !inGame.has(queue[0])) {
+        window.setTimeout(step, 500);
+        return;
+      }
+      const name = queue.shift()!;
+      if (!this.sfx.has(name)) this.sfx.set(name, this.makeSfx(name));
+      window.setTimeout(step, 0);
     };
-    const env = (t: number, a: number, tau: number) => Math.min(1, t / a) * Math.exp(-t / tau);
-    this.sfx.set('tick', make(0.12, (t) => Math.sin(2 * Math.PI * 1320 * t) * env(t, 0.002, 0.03) * 0.5));
-    this.sfx.set('go', make(0.3, (t) => Math.sin(2 * Math.PI * (880 + 440 * t) * t) * env(t, 0.003, 0.09) * 0.5));
-    this.sfx.set('tap', make(0.06, (t) => Math.sin(2 * Math.PI * 2100 * t) * env(t, 0.001, 0.012) * 0.35));
-    this.sfx.set('ui', make(0.08, (t) => Math.sin(2 * Math.PI * (620 + 900 * t) * t) * env(t, 0.002, 0.02) * 0.3));
-    this.sfx.set(
-      'stage',
-      make(0.9, (t) => {
-        const f = 523.25;
-        return (Math.sin(2 * Math.PI * f * t) + 0.6 * Math.sin(2 * Math.PI * f * 1.5 * t) + 0.4 * Math.sin(2 * Math.PI * f * 2 * t)) *
-          env(t, 0.005, 0.28) * 0.22;
-      }),
-    );
-    let seed = 7;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
-    this.sfx.set('miss', make(0.16, (t) => (rnd() * 0.4 + Math.sin(2 * Math.PI * 140 * t)) * env(t, 0.002, 0.04) * 0.3));
+    window.setTimeout(step, 0);
+  }
+
+  private makeSfx(name: Sfx): AudioBuffer {
+    const ctx = this.ctx!;
+    const data = synthSfx(name, ctx.sampleRate);
+    const b = ctx.createBuffer(1, data.length, ctx.sampleRate);
+    b.getChannelData(0).set(data);
+    return b;
   }
 
   /** Metrônomo para a calibração: agenda cliques a partir de agora. Retorna o instante musical do 1º. */
@@ -329,6 +345,26 @@ export class AudioEngine {
  * Mede quanto o primeiro som do arquivo decodificado está deslocado em relação ao esperado. Navegadores
  * diferentes podem inserir (ou não) o atraso do codificador de MP3; isto corrige sem depender de qual.
  */
+/**
+ * Diferença (s) entre o primeiro som deste áudio decodificado e a referência medida no áudio analisado, pela
+ * mesma regra da análise (mistura em mono, primeira amostra acima de -30 dBFS). Fora de ±120 ms: 0.
+ */
+export function detectShiftMono(buffer: AudioBuffer, refSound: number): number {
+  const sr = buffer.sampleRate;
+  const limit = Math.min(buffer.length, Math.floor(sr * (refSound + 0.3)));
+  const ch = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+  const thr = 0.0316;
+  for (let i = 0; i < limit; i++) {
+    let v = 0;
+    for (const d of ch) v += d[i];
+    if (Math.abs(v / ch.length) > thr) {
+      const shift = i / sr - refSound;
+      return Math.abs(shift) <= 0.12 ? shift : 0;
+    }
+  }
+  return 0;
+}
+
 export function detectDecoderShift(buffer: AudioBuffer, expectedFirstSound: number): number {
   const data = buffer.getChannelData(0);
   const limit = Math.min(data.length, Math.floor(buffer.sampleRate * (expectedFirstSound + 0.3)));

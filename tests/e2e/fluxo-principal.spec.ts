@@ -88,7 +88,7 @@ test('falha ao carregar o áudio mostra erro e permite tentar de novo', async ({
   await expect(page.getByRole('alert')).toContainText('Não deu para carregar');
   await page.unroute('**/songs/neon-carioca/audio.mp3');
   await page.getByRole('button', { name: 'Tentar de novo' }).click();
-  await expect(page.getByText('TOQUE PARA COMEÇAR')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('TOQUE OS DOIS BLOCOS')).toBeVisible({ timeout: 30_000 });
 });
 
 test('estado vazio da busca e catálogo indisponível', async ({ page }) => {

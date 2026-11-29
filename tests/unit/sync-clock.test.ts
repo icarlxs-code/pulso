@@ -120,3 +120,20 @@ describe('ajuste fino automático da latência', async () => {
     expect(autoAdjust(Array.from({ length: 60 }, (_, i) => (i % 2 ? 120 : -100) + 10))).toBe(0);
   });
 });
+
+describe('deslocamento do decodificador (servidor × celular)', async () => {
+  const { detectShiftMono } = await import('../../src/game/audio/AudioEngine');
+  const fake = (pre: number, sr = 48000) => {
+    const n = sr * 2;
+    const L = new Float32Array(n), R = new Float32Array(n);
+    for (let i = pre; i < n; i++) L[i] = R[i] = 0.5 * Math.sin((i - pre) / 7);
+    return { sampleRate: sr, length: n, numberOfChannels: 2, getChannelData: (c: number) => (c ? R : L) } as unknown as AudioBuffer;
+  };
+  it('mede quanto o áudio deste aparelho começa depois da referência', () => {
+    const ref = detectShiftMono(fake(4800), 0) + 0; // 100 ms de silêncio no áudio analisado
+    expect(ref).toBeCloseTo(0.1, 3);
+    // o celular decodifica com 25 ms a mais de silêncio no começo (atraso do decodificador)
+    expect(detectShiftMono(fake(4800 + 1200), 0.1 + 1 / 48000)).toBeCloseTo(0.025, 3);
+    expect(detectShiftMono(fake(4800 - 960), 0.1 + 1 / 48000)).toBeCloseTo(-0.02, 3);
+  });
+});

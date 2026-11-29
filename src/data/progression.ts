@@ -134,7 +134,7 @@ export function applyResult(
 ): { profile: Profile; progress: Progress; attempt: Attempt; summary: ResultSummary } {
   const { song, difficulty, stats } = input;
   const now = input.now ?? Date.now();
-  const grade = gradeFor(stats.score, difficulty, stats.completed);
+  const grade = gradeFor(stats.score, difficulty, stats.completed, stats.completed && stats.counts.miss === 0);
   const prog: Progress = structuredClone(progress);
   const prof: Profile = { ...profile };
   const prevRec = prog.records[song.id]?.[difficulty];
