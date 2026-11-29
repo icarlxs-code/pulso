@@ -1,0 +1,48 @@
+name: Processar músicas (motor de faixas)
+# Separa voz, bateria, baixo e instrumentos (Demucs) das músicas enviadas, analisa cada faixa e grava os charts
+# e a análise de volta na nuvem. Roda de hora em hora e sob demanda (aprovado pelo dono do projeto).
+# Cada música é processada uma vez por versão do motor; charts corrigidos à mão (+editado) nunca são trocados.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      limite:
+        description: 'Quantas músicas processar nesta rodada'
+        default: '15'
+concurrency:
+  group: processar-musicas
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  processar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tools/engine/requirements.txt
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: |
+          pip install -r tools/engine/requirements.txt
+          pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install demucs==4.0.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/torch
+            ~/.cache/pulso-motor
+          key: motor-modelos-v1-${{ github.run_id }}
+          restore-keys: motor-modelos-v1-
+      - name: Processar e gravar
+        working-directory: tools/engine
+        run: python -m motor nuvem --limite ${{ github.event.inputs.limite || '15' }} --gravar
