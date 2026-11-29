@@ -1,0 +1,75 @@
+// Nuvem (Supabase): músicas enviadas por qualquer pessoa ficam disponíveis para todos.
+// A chave publicável é pública por design; as regras de acesso estão em supabase/schema.sql.
+import { createClient } from '@supabase/supabase-js';
+import type { SongMeta } from './catalog';
+import type { UserSongRecord } from './storage/storage';
+import type { RawChart } from '../game/engine/chart';
+
+const SUPABASE_URL = 'https://iplntqahpsrauwfnkjdm.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_HVDDDofJfb-nhhFaRL_GFw_IeVaXwhm';
+const BUCKET = 'songs';
+
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
+
+interface SongRow {
+  id: string;
+  meta: Record<string, unknown>;
+  charts: Record<string, RawChart>;
+  audio_path: string;
+  cover_path: string;
+  created_at: number;
+}
+
+function publicUrl(path: string): string {
+  return sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+/** Lista as músicas publicadas na nuvem, já no formato usado pelo catálogo. */
+export async function listRemoteSongs(): Promise<SongMeta[]> {
+  const { data, error } = await sb
+    .from('songs')
+    .select('id, meta, charts, audio_path, cover_path, created_at')
+    .order('created_at', { ascending: false })
+    .limit(500);
+  if (error) throw error;
+  return (data as SongRow[]).map((r) => ({
+    ...(r.meta as unknown as SongMeta),
+    id: r.id,
+    local: {
+      audioUrl: publicUrl(r.audio_path),
+      coverUrl: publicUrl(r.cover_path),
+      charts: r.charts as never,
+    },
+  }));
+}
+
+async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
+  return (await fetch(dataUrl)).blob();
+}
+
+/** Envia uma música local para a nuvem (áudio, capa e charts). Idempotente pelo id. */
+export async function publishSong(rec: UserSongRecord): Promise<void> {
+  const audioPath = `${rec.id}/audio`;
+  const coverPath = `${rec.id}/cover.webp`;
+  const cover = await dataUrlToBlob(rec.cover);
+
+  const up1 = await sb.storage.from(BUCKET).upload(audioPath, rec.audio, {
+    contentType: rec.audio.type || 'application/octet-stream',
+    upsert: true,
+  });
+  if (up1.error) throw up1.error;
+  const up2 = await sb.storage.from(BUCKET).upload(coverPath, cover, { contentType: 'image/webp', upsert: true });
+  if (up2.error) throw up2.error;
+
+  const { local: _local, ...meta } = rec.meta as Record<string, unknown>;
+  void _local;
+  const { error } = await sb.from('songs').upsert({
+    id: rec.id,
+    meta,
+    charts: rec.charts,
+    audio_path: audioPath,
+    cover_path: coverPath,
+    created_at: rec.createdAt,
+  });
+  if (error) throw error;
+}

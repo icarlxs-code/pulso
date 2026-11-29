@@ -1,6 +1,7 @@
 // Estado global do app (perfil, ajustes, progresso, catálogo) com persistência local.
 import { useSyncExternalStore } from 'react';
 import { loadCatalog, type SongMeta } from '../data/catalog';
+import { listRemoteSongs, publishSong } from '../data/cloud';
 import {
   DEFAULT_SETTINGS,
   SCHEMA_VERSION,
@@ -93,26 +94,65 @@ function toMeta(r: UserSongRecord): SongMeta {
   };
 }
 
+let userRecords: UserSongRecord[] = [];
+const publishing = new Set<string>();
+
+/** Envia para a nuvem as músicas locais que ainda não estão lá (ex.: enviadas antes da nuvem existir). */
+async function publishMissing(remoteIds: Set<string>): Promise<void> {
+  for (const rec of userRecords) {
+    if (remoteIds.has(rec.id) || publishing.has(rec.id)) continue;
+    publishing.add(rec.id);
+    try {
+      await publishSong(rec);
+    } catch {
+      // sem conexão: tenta de novo na próxima atualização do catálogo
+    } finally {
+      publishing.delete(rec.id);
+    }
+  }
+}
+
 export async function refreshCatalog(): Promise<void> {
   if (!userLoaded) {
     userLoaded = true;
     try {
-      userSongs = (await storage.listSongs()).sort((a, b) => b.createdAt - a.createdAt).map(toMeta);
+      userRecords = (await storage.listSongs()).sort((a, b) => b.createdAt - a.createdAt);
+      userSongs = userRecords.map(toMeta);
     } catch {
       userSongs = [];
     }
   }
+  let remote: SongMeta[] = [];
+  try {
+    remote = await listRemoteSongs();
+  } catch {
+    remote = [];
+  }
+  const remoteIds = new Set(remote.map((s) => s.id));
+  void publishMissing(remoteIds).then(() => {
+    // depois de publicar, a próxima atualização já traz as músicas da nuvem
+  });
   try {
     const catalog = await loadCatalog(true);
-    setState({ catalog: [...userSongs, ...catalog], catalogError: null });
+    setState({
+      catalog: [...remote, ...userSongs.filter((s) => !remoteIds.has(s.id)), ...catalog],
+      catalogError: null,
+    });
   } catch (e) {
-    setState({ catalog: userSongs, catalogError: userSongs.length ? null : (e as Error).message });
+    setState({
+      catalog: [...remote, ...userSongs.filter((s) => !remoteIds.has(s.id))],
+      catalogError: remote.length || userSongs.length ? null : (e as Error).message,
+    });
   }
 }
 
 /** Salva uma música enviada pelo jogador e a coloca no topo da coleção. */
 export async function addUserSong(rec: UserSongRecord): Promise<SongMeta> {
   await storage.putSong(rec);
+  userRecords = [rec, ...userRecords.filter((r) => r.id !== rec.id)];
+  publishSong(rec).catch(() => {
+    // sem conexão: a música fica local e é publicada na próxima atualização do catálogo
+  });
   const meta = toMeta(rec);
   userSongs = [meta, ...userSongs.filter((s) => s.id !== rec.id)];
   setState({ catalog: [meta, ...state.catalog.filter((s) => s.id !== rec.id)] });
