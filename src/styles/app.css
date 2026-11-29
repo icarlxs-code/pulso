@@ -2330,3 +2330,24 @@ input[type='range']::-moz-range-thumb {
 .game canvas.is-source {
   opacity: 0;
 }
+
+/* ------------------------------------------------------------------ app instalado (tela inicial): tela cheia de verdade
+   No iPhone, com a barra de status translúcida, "100%" fica menor que a tela e sobra uma faixa preta embaixo.
+   Aqui o app usa a altura real da tela, e tudo que é fixo (fundo, barra de abas) passa a medir a partir dela. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html,
+  body {
+    height: 100vh;
+    min-height: 100lvh;
+    overflow: hidden;
+  }
+
+  #root {
+    position: relative;
+    height: 100vh;
+    min-height: 100lvh;
+    overflow: hidden;
+    /* faz os elementos "fixos" (fundo do álbum, abas) usarem a altura cheia do app, não a altura errada do iOS */
+    transform: translateZ(0);
+  }
+}
