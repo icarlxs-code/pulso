@@ -143,7 +143,7 @@ export function Collection() {
                   <span className="song-row__main">
                     <span className="song-row__title">{s.title}</span>
                     <span className="song-row__meta">
-                      {lock.locked ? lock.reason : `${s.artist} · ${s.genre} · ${s.bpm} BPM`}
+                      {lock.locked ? lock.reason : `${s.artist} · ${s.estilo?.nome ?? s.genre} · ${Math.round(s.bpm)} BPM`}
                     </span>
                   </span>
                   <span className="song-row__side">

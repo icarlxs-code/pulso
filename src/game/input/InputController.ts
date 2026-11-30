@@ -213,6 +213,8 @@ export class InputController {
 
   private onTouchStart = (ev: TouchEvent): void => {
     ev.preventDefault();
+    // posição do campo medida a cada toque novo (a página pode ter mudado de lugar: barra do navegador, zoom)
+    this.rect = null;
     if (!this.touchMode) {
       this.touchMode = true;
       // dedos que chegaram antes pelo caminho de ponteiro (o mesmo toque) saem sem efeito
@@ -255,6 +257,7 @@ export class InputController {
   private onPointerDown = (ev: PointerEvent): void => {
     if (ev.pointerType === 'touch' && this.touchMode) return;
     ev.preventDefault();
+    this.rect = null;
     this.fingerDown(ev.pointerId, ev.clientX, ev.clientY, ev.timeStamp, ev.pointerType === 'mouse' ? 'mouse' : ev.pointerType === 'pen' ? 'pen' : 'touch');
   };
 

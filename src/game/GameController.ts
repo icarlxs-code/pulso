@@ -101,6 +101,8 @@ export class GameController {
   private failT: number | null = null;
   /** Por que a partida parou (texto para a tela de ERROU). */
   failReason = '';
+  /** Detalhe técnico do erro (onde o dedo foi visto, tecla mais perto), para o jogador mandar num print. */
+  failDetail = '';
   /** Volta da fita depois do erro (tempo da pista de `from` até `to`). */
   private rewind: { from: number; to: number; t0: number } | null = null;
   /** Registro por nota da última partida (para a auditoria): instante esperado, real e diferença. */
@@ -570,6 +572,7 @@ export class GameController {
           e.reason === 'stray' ? `Toque fora da tecla (pista ${['esquerda', 'do meio', 'direita'][e.lane]})`
           : e.reason === 'early' ? `Toque cedo demais n${what} da pista ${['esquerda', 'do meio', 'direita'][e.lane]}`
           : `${what[0].toUpperCase()}${what.slice(1)} da pista ${['esquerda', 'do meio', 'direita'][e.lane]} passou sem toque`;
+        this.failDetail = e.detail ?? '';
       }
       if (e.type === 'judge') {
         this.hitLog.push({

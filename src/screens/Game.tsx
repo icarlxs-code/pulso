@@ -11,8 +11,8 @@ const TIPS = [
   'Use os dois polegares: o esquerdo cuida da esquerda e do centro, o direito da direita e do centro.',
   'Na nota longa, segurar um pouco já vale; segurar até o fim dá a pontuação completa.',
   'Cada PERFEITO em sequência esquenta a tela e sobe o multiplicador até ×5.',
-  'Um erro encerra a partida, mas as estrelas contam pelo que você já fez.',
-  'Calibre o som e a imagem em Ajustes com o fone que você usa para jogar.',
+  'Errou? Dá para continuar: a música volta um pouquinho e você reconquista o ritmo.',
+  'A sincronia é automática: o jogo desconta o atraso do fone ou alto-falante e se ajusta pelos seus toques.',
   'Envie músicas ou vídeos do celular: as notas são criadas sozinhas, no ritmo da bateria, da voz e da melodia.',
   'A cada fase as teclas ficam um pouco mais rápidas e mais cheias, sempre no ritmo da música.',
 ];
@@ -277,6 +277,7 @@ export function Game({
               {ctrlRef.current?.failReason && (
                 <p className="fail-reason" style={{ margin: 0 }}>{ctrlRef.current.failReason}</p>
               )}
+              {ctrlRef.current?.failDetail && <p className="fail-detail">{ctrlRef.current.failDetail}</p>}
               <p className="prose" style={{ margin: 0 }}>Quer continuar daqui ou ver o resultado?</p>
               <Button block className="btn--hero" icon="restart" onClick={() => ctrlRef.current?.continueFromFail()} autoFocus>
                 Continuar de onde errou

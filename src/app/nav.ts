@@ -97,6 +97,8 @@ export function currentRoute(): Route {
  * exige; onde não existe (iPhone fora da tela de início) nada acontece. Ao sair da partida, volta ao normal.
  */
 function gameFullscreen(on: boolean): void {
+  // página travada durante a partida (sem rolagem, sem zoom, sem deslizar)
+  if (typeof document !== 'undefined') document.documentElement.classList.toggle('in-game', on);
   if (typeof document === 'undefined') return;
   try {
     const d = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };

@@ -66,7 +66,7 @@ export type GameEvent =
   | { type: 'emptyTap'; lane: Lane; t: number }
   | { type: 'complete'; t: number }
   /** Erro que encerra a partida. `note` = nota errada (null: toque fora de qualquer tecla). */
-  | { type: 'fail'; note: Note | null; lane: Lane; t: number; reason: 'miss' | 'early' | 'stray' }
+  | { type: 'fail'; note: Note | null; lane: Lane; t: number; reason: 'miss' | 'early' | 'stray'; detail?: string }
   /** Toque numa pista sem tecla perto: é erro (quebra a sequência). */
   | { type: 'strayTap'; lane: Lane; t: number };
 
@@ -430,9 +430,18 @@ export class GameSession {
           return;
         }
       }
+      // um dedo segurando uma nota longa e o outro tocando: o celular balança e o polegar livre vem de lado;
+      // se houver uma tecla na hora a até uma pista do dedo (fora da pista segurada), o toque é dela
+      const r2 = this.holdRescue(id, laneX, t);
+      if (r2 >= 0) {
+        if (this.chart.notes[r2].kind === 'swipe') p.armed = r2;
+        else this.pressNote(id, p, r2, t);
+        return;
+      }
       // toque fora de qualquer tecla: é erro (quem toca sem parar nas pistas perde)
       this.strayTaps++;
       this.events.push({ type: 'strayTap', lane, t });
+      this.strayDetail = this.describeStray(laneX, t);
       this.strayMiss(lane, t);
       return;
     }
@@ -467,6 +476,52 @@ export class GameSession {
     return -1;
   }
 
+  private strayDetail = '';
+
+  /** Durante uma nota longa segurada por outro dedo: tecla na hora a até 1 pista do toque (não a segurada). */
+  private holdRescue(id: number, laneX: number, t: number): number {
+    const holding = [...this.pointers.entries()].filter(([pid, q]) => pid !== id && q.hold >= 0);
+    if (!holding.length) return -1;
+    const heldLanes = holding.map(([, q]) => Math.round(Math.max(0, Math.min(2, q.laneX))));
+    const x = Math.max(0, Math.min(2, laneX));
+    let best = -1, bestD = Infinity;
+    for (let i = this.scanFrom; i < this.chart.notes.length; i++) {
+      const n = this.chart.notes[i];
+      if (n.t - t > this.maxGoodS) break;
+      if (this.states[i].status !== 'pending') continue;
+      if (heldLanes.includes(n.lane) && Math.abs(x - n.lane) > OWN_LANE) continue;
+      // só toque/cabeça de nota longa/fase: seta continua exigindo o dedo na própria pista
+      if (n.kind === 'swipe' || Math.abs(x - n.lane) > 1.0 || !this.inWindow(n, t)) continue;
+      const d = Math.abs(t - n.t) + Math.abs(x - n.lane) * 0.05;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  /** Texto de diagnóstico do toque fora da tecla: onde o dedo foi visto e qual tecla estava mais perto. */
+  private describeStray(laneX: number, t: number): string {
+    let near = -1, nd = Infinity;
+    for (let i = Math.max(0, this.scanFrom - 4); i < this.chart.notes.length; i++) {
+      const n = this.chart.notes[i];
+      if (n.t - t > 1) break;
+      const d = Math.abs(n.t - t);
+      if (d < nd && this.states[i].status === 'pending') {
+        nd = d;
+        near = i;
+      }
+    }
+    const nomes = ['esquerda', 'meio', 'direita'];
+    const dedo = `dedo visto em ${laneX.toFixed(2)} (0=esquerda, 1=meio, 2=direita)`;
+    const holds = [...this.pointers.values()].filter((q) => q.hold >= 0).length;
+    if (near < 0) return `${dedo}; nenhuma tecla perto${holds ? '; segurando nota longa' : ''}`;
+    const n = this.chart.notes[near];
+    const ms = Math.round((t - n.t) * 1000);
+    return `${dedo}; tecla mais perto: ${nomes[n.lane]}, ${Math.abs(ms)} ms ${ms < 0 ? 'antes' : 'depois'}${holds ? '; segurando nota longa' : ''}`;
+  }
+
   /** Gasta a tecla `i` como ERROU no instante t (toque cedo demais). */
   private missNote(i: number, t: number): void {
     const n = this.chart.notes[i];
@@ -499,7 +554,7 @@ export class GameSession {
     if (this.failOnMiss && !this.failed) {
       this.failed = true;
       this.failNote = null;
-      this.events.push({ type: 'fail', note: null, lane, t, reason: 'stray' });
+      this.events.push({ type: 'fail', note: null, lane, t, reason: 'stray', detail: this.strayDetail });
     }
   }
 

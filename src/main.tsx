@@ -2,6 +2,7 @@ import '@fontsource-variable/outfit';
 import './styles/app.css';
 import './styles/hub.css';
 import './styles/motion.css';
+import './styles/glass.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
@@ -12,6 +13,31 @@ import { App } from './app/App';
 for (const g of ['gesturestart', 'gesturechange', 'gestureend']) {
   document.addEventListener(g, (e) => e.preventDefault(), { passive: false });
 }
+// e qualquer movimento com dois dedos ou mais em qualquer ponto da página (pinça nunca começa)
+for (const k of ['touchstart', 'touchmove'] as const) {
+  document.addEventListener(
+    k,
+    (e) => {
+      if (e.touches.length > 1 && e.cancelable) e.preventDefault();
+    },
+    { passive: false, capture: true },
+  );
+}
+// toque duplo rápido também não dá zoom
+let lastTouchEnd = 0;
+document.addEventListener(
+  'touchend',
+  (e) => {
+    const now = e.timeStamp;
+    if (now - lastTouchEnd < 320 && e.cancelable && !(e.target as HTMLElement | null)?.closest?.('input, textarea, select')) e.preventDefault();
+    lastTouchEnd = now;
+  },
+  { passive: false },
+);
+// no iPhone o "zoom" também pode vir do visualViewport: se mudar de escala, volta (página travada)
+window.visualViewport?.addEventListener('resize', () => {
+  if ((window.visualViewport?.scale ?? 1) > 1.01) window.scrollTo(0, 0);
+});
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

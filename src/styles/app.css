@@ -2399,3 +2399,9 @@ input[type='range']::-moz-range-thumb {
 .db-row__text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .db-row__text small { font-size: var(--fs-xs, 12px); }
 .db-danger { width: 100%; color: #ff8a9a; }
+.fail-detail {
+  margin: 0;
+  font-size: 11px;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}

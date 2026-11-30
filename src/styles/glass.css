@@ -1,0 +1,220 @@
+/* ------------------------------------------------------------------ HIQUESTAR: acabamento de vidro e movimento
+   Camada final do visual fora da partida: transições de tela sem sobreposição bagunçada, vidro fosco em
+   cartões, listas e menus, e toque suave em tudo que é tocável. Só usa transform/opacity/filter (barato na GPU). */
+
+:root {
+  --glass-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.035));
+  --glass-line: rgba(255, 255, 255, 0.11);
+  --glass-hi: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --glass-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ---------------- transições de tela
+   A tela que sai vai embora rápido (desliza um pouco, desfoca e some em 0,2 s); a que chega entra logo atrás,
+   deslizando do lado certo. Quase não há instante com as duas visíveis: nada fica encavalado. */
+.screen {
+  animation: hq-in-fwd 0.36s var(--ease-soft) 0.11s both;
+}
+.screen-host.is-back .screen {
+  animation-name: hq-in-back;
+}
+@keyframes hq-in-fwd {
+  from {
+    opacity: 0;
+    transform: translateX(26px);
+  }
+}
+@keyframes hq-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-26px);
+  }
+}
+.screen-ghost.is-forward {
+  animation: hq-out-fwd 0.16s cubic-bezier(0.4, 0, 1, 1) both;
+}
+.screen-ghost.is-back {
+  animation: hq-out-back 0.16s cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes hq-out-fwd {
+  to {
+    opacity: 0;
+    transform: translateX(-22px) scale(0.985);
+    filter: blur(4px);
+  }
+}
+@keyframes hq-out-back {
+  to {
+    opacity: 0;
+    transform: translateX(22px) scale(0.985);
+    filter: blur(4px);
+  }
+}
+/* blocos da tela chegam em cascata, de leve */
+.screen > * {
+  animation: hq-soft-rise 0.42s var(--ease-soft) 0.11s both;
+}
+@keyframes hq-soft-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* ---------------- vidro fosco */
+.card,
+.song-row,
+.search,
+.row-link,
+.settings-group,
+.modal,
+.sheet,
+.ready__best,
+.db-row {
+  background-image: var(--glass-bg);
+  border-color: var(--glass-line);
+  box-shadow: var(--glass-hi), var(--glass-shadow);
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .card,
+  .song-row,
+  .search,
+  .settings-group,
+  .modal,
+  .sheet,
+  .ready__best {
+    -webkit-backdrop-filter: blur(18px) saturate(1.35);
+    backdrop-filter: blur(18px) saturate(1.35);
+  }
+}
+.song-row {
+  border: 1px solid var(--glass-line);
+  /* a cor do álbum continua passando por baixo do vidro */
+  background:
+    var(--glass-bg),
+    linear-gradient(90deg, color-mix(in srgb, var(--album-bg2, transparent) 30%, transparent), transparent 70%);
+}
+.chip {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--glass-line);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  transition:
+    background 0.2s var(--ease-soft),
+    color 0.2s var(--ease-soft),
+    transform 0.16s var(--ease-soft);
+}
+.btn--secondary {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--glass-line);
+  box-shadow: var(--glass-hi);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.btn--primary,
+.btn--hero {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 8px 22px rgba(0, 0, 0, 0.3);
+}
+
+/* ---------------- toque suave: tudo que é tocável afunda um pouco e acende de leve */
+.btn,
+.chip,
+.song-row,
+.row-link,
+.hub-card,
+.diff-opt,
+.hub-tabs button,
+.screen-header button {
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.18s var(--ease-soft),
+    filter 0.18s var(--ease-soft),
+    background 0.22s var(--ease-soft),
+    box-shadow 0.22s var(--ease-soft);
+}
+.btn:active:not(:disabled),
+.chip:active,
+.song-row:active,
+.row-link:active,
+.hub-card:active,
+.diff-opt:active,
+.hub-tabs button:active,
+.screen-header button:active {
+  transform: scale(0.965);
+  filter: brightness(1.15);
+  transition-duration: 0.08s;
+}
+:where(.btn, .chip, .song-row, .row-link, .hub-card, .diff-opt, .hub-tabs button):focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 2px;
+}
+
+/* ---------------- menus que abrem (folha, janela, pausa): sobem com mola suave sobre um fundo desfocado */
+.sheet {
+  animation: hq-sheet 0.42s var(--ease-soft) both;
+}
+@keyframes hq-sheet {
+  from {
+    transform: translateY(36px);
+    opacity: 0;
+  }
+}
+.modal,
+.pause-menu {
+  animation: hq-pop 0.34s var(--ease-soft) both;
+}
+@keyframes hq-pop {
+  from {
+    transform: translateY(12px) scale(0.96);
+    opacity: 0;
+  }
+}
+.game__overlay--dim {
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+  animation: hq-fade 0.25s ease-out both;
+}
+@keyframes hq-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen,
+  .screen > *,
+  .sheet,
+  .modal,
+  .pause-menu,
+  .screen-ghost {
+    animation: none !important;
+  }
+}
+
+/* ---------------- sem zoom: a página é o que ela é (pinça e toque duplo não ampliam) */
+html,
+body {
+  touch-action: pan-x pan-y;
+  -webkit-text-size-adjust: 100%;
+}
+/* durante a partida nada rola, desliza ou amplia */
+html.in-game,
+html.in-game body {
+  touch-action: none;
+  overflow: hidden;
+  overscroll-behavior: none;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+html.in-game .game,
+html.in-game .game * {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}

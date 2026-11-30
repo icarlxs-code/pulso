@@ -44,3 +44,19 @@ describe('toque em outra pista perto de um arrastar', () => {
     expect(s.failed).toBe(true);
   });
 });
+
+describe('segurando nota longa e tocando outra tecla (iPhone, 01/12)', () => {
+  it('toque do polegar livre visto meia pista ao lado ainda acerta a tecla da hora (não vira toque fora)', () => {
+    const s = new GameSession(makeChart([{ b: 0, l: 0, k: 'hold', e: 4 }, { b: 2, l: 1, k: 'tap' }], 'extreme'), { failOnMiss: true });
+    s.pointerDown(1, at(0), 0);
+    s.pointerDown(2, at(2) + 0.01, 1.7); // dedo visto quase na pista da direita
+    expect(s.failed).toBe(false);
+    expect(s.states[1].status).toBe('hit');
+    expect(s.states[0].status).toBe('holding');
+  });
+  it('sem nota longa segurada, a regra contra tocar fora continua', () => {
+    const s = new GameSession(makeChart([{ b: 2, l: 1, k: 'tap' }], 'extreme'), { failOnMiss: true });
+    s.pointerDown(2, at(2) + 0.01, 1.7);
+    expect(s.failed).toBe(true);
+  });
+});
