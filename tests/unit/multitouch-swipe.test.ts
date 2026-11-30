@@ -21,17 +21,26 @@ describe('arrastar com um dedo enquanto outro segura um hold', () => {
 });
 
 describe('toque em outra pista perto de um arrastar', () => {
-  it('um toque de outro dedo numa pista vizinha não marca o arrastar como erro', () => {
+  it('segurando uma nota longa, o outro dedo arrasta na pista da tecla de arrastar: vale', () => {
     const s = new GameSession(
       makeChart([{ b: 0, l: 0, k: 'hold', e: 4 }, { b: 2, l: 2, k: 'swipe', d: 'up' }], 'hard'),
       { missPenalty: 'reset', failOnMiss: true },
     );
     s.pointerDown(1, at(0), 0);
-    s.pointerDown(2, at(2) - 0.03, 1); // pista do meio, um pouco antes do arrastar
+    s.pointerDown(2, at(2) - 0.03, 2);
     s.flick(2, at(2) + 0.02, 90);
     const ev = s.drainEvents();
-    expect(judges(ev)).not.toContain('note:miss');
     expect(judges(ev)).toContain('note:perfectPlus');
     expect(s.failed).toBe(false);
+  });
+
+  it('o outro dedo encostando na pista do meio (sem tecla) erra, mesmo que deslize na direção certa', () => {
+    const s = new GameSession(
+      makeChart([{ b: 0, l: 0, k: 'hold', e: 4 }, { b: 2, l: 2, k: 'swipe', d: 'up' }], 'hard'),
+      { missPenalty: 'reset', failOnMiss: true },
+    );
+    s.pointerDown(1, at(0), 0);
+    s.pointerDown(2, at(2) - 0.03, 1);
+    expect(s.failed).toBe(true);
   });
 });

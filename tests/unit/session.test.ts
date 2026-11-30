@@ -14,7 +14,7 @@ function judges(events: GameEvent[]) {
 }
 
 describe('toque', () => {
-  it('julga pelo desvio de tempo e ignora toques fora de qualquer janela', () => {
+  it('julga pelo desvio de tempo; toque longe de qualquer tecla é erro', () => {
     const s = session([
       { b: 0, l: 0, k: 'tap' },
       { b: 2, l: 1, k: 'tap' },
@@ -22,12 +22,13 @@ describe('toque', () => {
     ]);
     s.pointerDown(1, at(0) + 0.01, 0);
     s.pointerUp(1, at(0) + 0.05, 0);
-    s.pointerDown(2, at(2) - 0.07, 1); // 70 ms adiantado (PERFEITO vai até ±75,6 ms a 120 BPM no Difícil)
-    s.pointerDown(3, at(4) - 0.6, 2); // longe demais: nada acontece
+    s.pointerDown(2, at(2) - 0.05, 1); // 50 ms adiantado: PERFEITO (até ±61 ms no Difícil)
+    s.pointerDown(3, at(4) - 0.6, 2); // longe demais: toque fora da tecla, quebra a sequência
     const ev = s.drainEvents();
     expect(judges(ev)).toEqual(['note:perfectPlus', 'note:perfect']);
-    expect(ev.some((e) => e.type === 'emptyTap')).toBe(true);
-    expect(s.streak).toBe(2);
+    expect(ev.some((e) => e.type === 'strayTap')).toBe(true);
+    expect(s.streak).toBe(0);
+    expect(s.strayTaps).toBe(1);
   });
 
   it('marca erro quando a nota passa sem toque e quebra a sequência', () => {
@@ -138,8 +139,8 @@ describe('hold', () => {
   it('soltar um pouco antes do fim ainda conta com a categoria do desvio', () => {
     const s = session([{ b: 0, l: 1, k: 'hold', e: 4 }]);
     s.pointerDown(1, at(0), 1);
-    s.update(at(4) - 0.1);
-    s.pointerUp(1, at(4) - 0.1, 1);
+    s.update(at(4) - 0.08);
+    s.pointerUp(1, at(4) - 0.08, 1);
     expect(judges(s.drainEvents())).toEqual(['head:perfectPlus', 'tail:great']);
   });
 
@@ -304,19 +305,33 @@ describe('falha (como no original: um erro encerra a partida)', () => {
     s.pointerDown(2, 3.0, 2);
     expect(s.stats().counts.perfectPlus).toBe(1);
   });
-  it('tocar a pista errada não encerra a partida: a nota só erra se passar sem toque', () => {
+  it('tocar a pista errada (sem tecla nela) é erro e encerra a partida', () => {
     const s = new GameSession(makeChart(notes), { failOnMiss: true });
-    s.pointerDown(1, 1.0, 2); // nota está na pista 0
-    expect(s.failed).toBe(false);
-    s.pointerDown(2, 1.02, 0); // o polegar certo chega logo depois
-    expect(s.counts.miss).toBe(0);
-    s.update(1.6);
-    expect(s.failed).toBe(false);
+    s.pointerDown(1, 1.0, 2); // a nota está na pista 0
+    expect(s.failed).toBe(true);
+    const f = s.drainEvents().find((e) => e.type === 'fail');
+    expect(f && f.type === 'fail' && f.reason).toBe('stray');
   });
-  it('toque solto sem nota por perto não falha', () => {
+  it('toque solto sem nota por perto é erro', () => {
     const s = new GameSession(makeChart(notes), { failOnMiss: true });
     s.pointerDown(1, 1.5, 2);
-    expect(s.failed).toBe(false);
+    expect(s.failed).toBe(true);
+  });
+  it('tocar cedo demais gasta a tecla como erro (não fica esperando por ela)', () => {
+    const s = new GameSession(makeChart(notes), { failOnMiss: true });
+    s.pointerDown(1, 1.0, 0);
+    s.pointerUp(1, 1.04, 0);
+    s.pointerDown(2, 2.0 - 0.17, 1); // 170 ms antes da tecla da pista 1 (BOM vai até 138 ms no Difícil)
+    expect(s.failed).toBe(true);
+    expect(s.states[1].status).toBe('missed');
+    const f = s.drainEvents().find((e) => e.type === 'fail');
+    expect(f && f.type === 'fail' && f.reason).toBe('early');
+  });
+  it('tocar depois que a tecla passou da janela não acerta: ela já errou', () => {
+    const s = new GameSession(makeChart(notes), { failOnMiss: true });
+    s.pointerDown(1, 1.0 + 0.15, 0); // 150 ms atrasado
+    expect(s.states[0].status).toBe('missed');
+    expect(s.failed).toBe(true);
   });
   it('sem falha (tutorial), a música segue', () => {
     const s = new GameSession(makeChart(notes));

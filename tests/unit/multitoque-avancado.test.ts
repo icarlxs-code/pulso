@@ -14,15 +14,17 @@ function run(s: GameSession, from: number, to: number) {
 }
 
 describe('vários dedos ao mesmo tempo', () => {
-  it('4 dedos encostando juntos em 2 teclas: as duas acertam, os dedos extras não atrapalham', () => {
-    const s = mk([{ b: 0, l: 0, k: 'tap' }, { b: 0, l: 2, k: 'tap' }]);
-    s.pointerDown(1, at(0), 0.1);
-    s.pointerDown(2, at(0) + 0.004, 1.15);
-    s.pointerDown(3, at(0) + 0.006, 1.95);
-    s.pointerDown(4, at(0) + 0.008, 0.85);
-    run(s, at(0), at(0) + 1);
-    expect(judges(s.drainEvents())).toEqual(['0:note:perfectPlus', '1:note:perfectPlus']);
-    expect(s.failed).toBe(false);
+  it('2 dedos certos acertam a dupla; dedos extras em pistas sem tecla são erro (não "ajudam")', () => {
+    const ok = mk([{ b: 0, l: 0, k: 'tap' }, { b: 0, l: 2, k: 'tap' }]);
+    ok.pointerDown(1, at(0), 0.1);
+    ok.pointerDown(3, at(0) + 0.006, 1.95);
+    run(ok, at(0), at(0) + 1);
+    expect(judges(ok.drainEvents())).toEqual(['0:note:perfectPlus', '1:note:perfectPlus']);
+    expect(ok.failed).toBe(false);
+    const extra = mk([{ b: 0, l: 0, k: 'tap' }, { b: 0, l: 2, k: 'tap' }]);
+    extra.pointerDown(1, at(0), 0.1);
+    extra.pointerDown(2, at(0) + 0.004, 1.15); // pista do meio, sem tecla
+    expect(extra.failed).toBe(true);
   });
 
   it('segurando uma barra, outro dedo segura outra barra e um terceiro desliza para baixo', () => {
@@ -68,24 +70,33 @@ describe('vários dedos ao mesmo tempo', () => {
 });
 
 describe('o mesmo dedo passando de um gesto para outro', () => {
-  it('barra e depois outra barra na pista vizinha, deslizando sem levantar o dedo', () => {
+  it('nota longa e depois outra nota longa na pista vizinha: solta e toca de novo, as duas valem', () => {
     const s = mk([{ b: 0, l: 0, k: 'hold', e: 2 }, { b: 2.6, l: 1, k: 'hold', e: 4 }]);
     s.pointerDown(1, at(0), 0);
-    run(s, at(0), at(2.6) - 0.02);
-    s.pointerMove(1, at(2.6) - 0.01, 1.0); // desliza para a pista do meio quando a barra chega
+    run(s, at(0), at(2) + 0.02);
+    s.pointerUp(1, at(2) + 0.03, 0);
+    s.pointerDown(2, at(2.6) + 0.01, 1);
     run(s, at(2.6), at(4) + 0.05);
     const j = judges(s.drainEvents());
     expect(j).toEqual(['0:head:perfectPlus', '0:tail:perfectPlus', '1:head:perfectPlus', '1:tail:perfectPlus']);
     expect(s.failed).toBe(false);
   });
 
-  it('barra e depois outra barra na mesma pista, sem levantar o dedo', () => {
-    const s = mk([{ b: 0, l: 1, k: 'hold', e: 2 }, { b: 2.75, l: 1, k: 'hold', e: 4 }]);
+  it('nota longa e outra logo depois na mesma pista: o toque novo pega a segunda (nada começa sozinho)', () => {
+    const notes = [{ b: 0, l: 1, k: 'hold', e: 2 }, { b: 2.75, l: 1, k: 'hold', e: 4 }] as const;
+    const s = mk([...notes] as never);
     s.pointerDown(1, at(0), 1);
-    run(s, at(0), at(4) + 0.05);
-    const j = judges(s.drainEvents());
-    expect(j).toEqual(['0:head:perfectPlus', '0:tail:perfectPlus', '1:head:perfectPlus', '1:tail:perfectPlus']);
+    run(s, at(0), at(2) + 0.02);
+    s.pointerUp(1, at(2) + 0.04, 1);
+    s.pointerDown(2, at(2.75) - 0.02, 1);
+    run(s, at(2.75), at(4) + 0.05);
+    expect(judges(s.drainEvents())).toEqual(['0:head:perfectPlus', '0:tail:perfectPlus', '1:head:perfectPlus', '1:tail:perfectPlus']);
     expect(s.failed).toBe(false);
+    // sem tocar de novo (dedo parado na tela) a segunda não começa sozinha: ela passa e erra
+    const parado = mk([...notes] as never);
+    parado.pointerDown(1, at(0), 1);
+    run(parado, at(0), at(4) + 0.05);
+    expect(parado.states[1].judgment).toBe('miss');
   });
 
   it('segurando a barra e já deslizando para baixo para a tecla de arrastar logo depois', () => {

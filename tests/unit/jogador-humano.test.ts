@@ -1,5 +1,7 @@
 // Teste rigoroso: um jogador humano simulado (dois polegares, com imperfeições reais) joga charts densos
 // gerados pelo próprio gerador. Toda nota é tocada do jeito certo, com variação humana; nenhuma pode virar erro.
+// Regras estritas: cada tecla precisa de um toque novo (nada começa sozinho), só na pista dela e perto do
+// instante; toque fora de tecla é erro. O jogador segue as regras, com a imprecisão normal de um polegar.
 import { describe, expect, it } from 'vitest';
 import { analyze } from '../../src/analysis/analyzer';
 import { generateChart } from '../../src/analysis/generate';
@@ -17,7 +19,7 @@ function rng(seed: number) {
 type Ev = { t: number; k: 'down' | 'move' | 'up' | 'flick'; id: number; x: number; a?: number };
 
 /** Ações de um jogador com dois polegares, com variação humana. */
-function play(chart: Chart, seed: number, style: { jitter: number; edge: boolean; roll: number; keepDown: number }): Ev[] {
+export function play(chart: Chart, seed: number, style: { jitter: number; edge: boolean; roll: number; keepDown: number }): Ev[] {
   const r = rng(seed);
   const { thumbOf } = planThumbs(chart);
   const ev: Ev[] = [];
@@ -47,18 +49,10 @@ function play(chart: Chart, seed: number, style: { jitter: number; edge: boolean
     }
     if (n.kind === 'hold') {
       const h = n as HoldNote;
-      // sem levantar: o mesmo dedo que acabou de soltar a barra anterior desliza para esta
-      let fid: number;
-      if (prev && n.t - prev.t < 0.6 && r() < style.keepDown) {
-        fid = prev.id;
-        ev.push({ t: t - 0.005, k: 'move', id: fid, x: pos(n.lane) });
-        // a soltura agendada da barra anterior é cancelada
-        const k = ev.findIndex((e) => e.k === 'up' && e.id === fid);
-        if (k >= 0) ev.splice(k, 1);
-      } else {
-        fid = id++;
-        ev.push({ t, k: 'down', id: fid, x: pos(n.lane) });
-      }
+      // cada nota longa é um toque novo (o polegar levanta da anterior e encosta de novo)
+      void prev;
+      const fid = id++;
+      ev.push({ t, k: 'down', id: fid, x: pos(n.lane) });
       for (let tt = n.t + 0.05; tt < h.end; tt += 0.04) ev.push({ t: tt, k: 'move', id: fid, x: holdXAt(h, tt) + (r() * 2 - 1) * 0.3 });
       const endX = holdXAt(h, h.end);
       if (h.endDir) {
@@ -81,19 +75,10 @@ function play(chart: Chart, seed: number, style: { jitter: number; edge: boolean
     ev.push({ t: tu, k: 'up', id: fid, x });
     lastEnd[th] = null;
   }
-  // terceiro e quarto dedo: toques soltos longe das notas e um dedo apoiado
-  const end = chart.notes[chart.notes.length - 1].t;
-  for (let t = 1; t < end; t += 1.7 + r()) {
-    const lane = Math.floor(r() * 3);
-    if (chart.notes.some((n) => Math.abs(n.t - t) < 0.5)) continue;
-    const fid = 5000 + id++;
-    ev.push({ t, k: 'down', id: fid, x: lane }, { t: t + 0.06, k: 'up', id: fid, x: lane });
-  }
-  ev.push({ t: 0.5, k: 'down', id: 9999, x: -0.9 }, { t: end + 1, k: 'up', id: 9999, x: -0.9 });
   return ev.sort((a, b) => a.t - b.t);
 }
 
-function run(chart: Chart, evs: Ev[]) {
+export function run(chart: Chart, evs: Ev[]) {
   const s = new GameSession(chart, { failOnMiss: false });
   let k = 0;
   const end = chart.notes[chart.notes.length - 1].t + 2;
@@ -120,7 +105,7 @@ describe('jogador humano simulado em charts densos', () => {
       for (const d of ['normal', 'hard', 'extreme'] as const) {
         const chart = parseChart(generateChart(a, d, id));
         for (let seed = 1; seed <= 8; seed++) {
-          const style = { jitter: 0.04 + (seed % 3) * 0.015, edge: seed % 2 === 0, roll: 0.35, keepDown: seed % 4 === 0 ? 1 : 0.5 };
+          const style = { jitter: 0.04 + (seed % 3) * 0.015, edge: seed % 2 === 0, roll: 0.35, keepDown: 0 };
           const s = run(chart, play(chart, seed * 97 + d.length, style));
           const misses = chart.notes.filter((_, i) => s.states[i].judgment === 'miss' || s.states[i].tailJudgment === 'miss');
           if (misses.length) problems.push(`${d} jogador ${seed}: ${misses.map((m) => `${m.kind}@${m.t.toFixed(3)}/p${m.lane}`).slice(0, 4).join(', ')}`);

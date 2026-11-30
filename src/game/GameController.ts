@@ -139,6 +139,7 @@ export class GameController {
     this.input = new InputController(canvas, {
       toSongTime: (ts) => this.audio.eventSongTime(ts),
       laneXAt: (x, y) => this.renderer.laneXAt(x, y),
+      inPlay: (x, y) => this.renderer.inPlayArea(x, y),
       // limiar do arrasto: ~1/4 da largura da pista, percorrido depressa (um toque com o polegar rolando não
       // vira arrasto; um arrasto de verdade passa disso com folga)
       flickDistance: () => Math.max(26, this.renderer.laneWidth * 0.26),

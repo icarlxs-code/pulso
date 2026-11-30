@@ -5,15 +5,15 @@ import { angleDiff, angleOf, FlickRecognizer, matchesDir, nearestDir } from '../
 import { makeChart } from './helpers';
 
 describe('janelas de julgamento', () => {
-  it('são proporcionais à área-alvo e respeitam os limites', () => {
+  it('são fixas em ms (não dependem do BPM): PERFEITO+ ±30 ms no Extremo, folga pequena no Difícil e no Normal', () => {
     const w = computeWindows(125, 'extreme').tap;
-    // 2 batidas a 125 BPM = 0,96 s; área-alvo = 0,21 × 0,96 = 0,2016 s.
-    expect(w.perfectPlus).toBeCloseTo(40.3, 0);
-    expect(w.perfect).toBeCloseTo(60.5, 0);
-    expect(w.great).toBeCloseTo(201.6, 0);
-    const lento = computeWindows(60, 'normal').tap;
-    expect(lento.perfectPlus).toBe(60);
-    expect(lento.great).toBe(250);
+    expect(w).toEqual({ perfectPlus: 30, perfect: 55, great: 90, good: 125 });
+    expect(computeWindows(60, 'extreme').tap).toEqual(w);
+    expect(computeWindows(200, 'extreme').tap).toEqual(w);
+    expect(computeWindows(120, 'hard').tap.good).toBe(138);
+    expect(computeWindows(120, 'normal').tap.good).toBe(150);
+    // nada de BOM a ±285 ms como antes (tocar sem parar pegava as teclas)
+    expect(computeWindows(146, 'extreme').tap.good).toBeLessThanOrEqual(130);
   });
 
   it('classifica desvios adiantados e atrasados igualmente', () => {
@@ -195,7 +195,7 @@ describe('pontuação justa', async () => {
   };
   it('acertar todas as notas nunca dá 1 estrela: no tempo ★5, um pouco fora ★4, bem folgado ★3', () => {
     const { gradeFor: g } = { gradeFor };
-    const exato = playAll(0), perto = playAll(55), folgado = playAll(150);
+    const exato = playAll(0), perto = playAll(45), folgado = playAll(80);
     for (const s of [exato, perto, folgado]) expect(s.counts.miss).toBe(0);
     const stars = (s: InstanceType<typeof GameSession>) => g(s.score, 'extreme', true, s.counts.miss === 0).stars;
     expect(stars(exato)).toBe(5);

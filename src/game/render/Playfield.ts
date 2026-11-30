@@ -96,6 +96,7 @@ export class Playfield {
   private embers: { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; ph: number }[] = [];
   private emberAcc = 0;
   private failT0 = -1;
+  private failReason: 'miss' | 'early' | 'stray' = 'miss';
   private heatBar: HTMLCanvasElement | null = null;
   private zoneGlow: CanvasGradient | null = null;
   private shadeGrad: CanvasGradient | null = null;
@@ -209,6 +210,16 @@ export class Playfield {
     return 1 + (sx - this.cx) / (this.laneW * this.scale(u));
   }
 
+  /**
+   * Área de jogo: da faixa onde as teclas já estão grandes até a borda de baixo, nas três pistas (com uma
+   * folga de 3/4 de pista para os lados). Toque fora daqui (placar, cantos de cima, laterais) não vale nada.
+   */
+  inPlayArea(sx: number, sy: number): boolean {
+    if (sy < this.H * 0.38) return false;
+    const lx = this.laneXAt(sx, sy);
+    return lx >= -0.75 && lx <= 2.75;
+  }
+
   /** Largura de uma pista na zona de acerto (px CSS), usada para o limiar do swipe. */
   get laneWidth(): number {
     return this.laneW;
@@ -293,9 +304,16 @@ export class Playfield {
           break;
         case 'fail':
           this.failT0 = now;
+          this.failReason = e.reason;
           this.judge = { j: 'miss', t0: now, delta: 0 };
-          this.laneGlowT[e.note.lane] = now;
-          this.laneGlowMiss[e.note.lane] = true;
+          this.laneGlowT[e.lane] = now;
+          this.laneGlowMiss[e.lane] = true;
+          break;
+        case 'strayTap':
+          // toque fora da tecla: a pista pisca em vermelho
+          this.judge = { j: 'miss', t0: now, delta: 0 };
+          this.laneGlowT[e.lane] = now;
+          this.laneGlowMiss[e.lane] = true;
           break;
         case 'emptyTap':
           this.laneGlowT[e.lane] = now - LANE_GLOW_MS * 0.0006;
@@ -1291,7 +1309,7 @@ export class Playfield {
     ctx.font = `${font.weight.regular} ${Math.round(this.fieldW * 0.04)}px ${font.family}`;
     ctx.fillStyle = 'rgba(255,255,255,0.8)';
     ctx.globalAlpha = Math.max(0, Math.min(1, (age - 0.35) / 0.3));
-    ctx.fillText('Fim da partida', 0, this.fieldW * 0.11);
+    ctx.fillText(this.failReason === 'stray' ? 'Toque fora da tecla' : this.failReason === 'early' ? 'Cedo demais' : 'Fim da partida', 0, this.fieldW * 0.11);
     ctx.restore();
   }
 

@@ -38,8 +38,6 @@ describe('toque solto do outro polegar', () => {
       ], 'extreme', 120),
       { failOnMiss: true },
     );
-    s.pointerDown(99, at(0) - 0.2, 1.99); // polegar direito encosta sem querer, longe do instante da tecla
-    s.pointerUp(99, at(0) - 0.15, 1.99);
     s.pointerDown(1, at(0) + 0.02, 0.68); // polegar esquerdo, fora do centro da pista 1
     s.flick(1, at(0) + 0.05, 302); // escorrega ao soltar
     s.pointerUp(1, at(0) + 0.07, 0.8);
@@ -64,11 +62,17 @@ describe('notas seguidas na mesma pista', () => {
     expect(judges(s.drainEvents())).toEqual(['note:great', 'note:perfectPlus']);
   });
 
-  it('primeira nota já perdida: o toque vai para a nota mais perto no tempo', () => {
+  it('primeira nota já perdida: ela erra e o toque vai para a nota que está no ponto', () => {
     const s = new GameSession(makeChart([{ b: 0, l: 1, k: 'tap' }, { b: 0.6, l: 1, k: 'tap' }]));
-    s.pointerDown(1, at(0.6), 1); // a primeira passou há 300 ms (fora do ÓTIMO), a segunda está no ponto
+    s.pointerDown(1, at(0.6), 1); // a primeira passou há 300 ms, a segunda está no ponto
     const ev = s.drainEvents().filter((e) => e.type === 'judge');
-    expect(ev.map((e) => (e.type === 'judge' ? `${e.note.index}:${e.judgment}` : ''))).toEqual(['1:perfectPlus']);
+    expect(ev.map((e) => (e.type === 'judge' ? `${e.note.index}:${e.judgment}` : ''))).toEqual(['0:miss', '1:perfectPlus']);
+  });
+
+  it('toque sem querer longe de qualquer tecla é erro (encerra a partida)', () => {
+    const s = new GameSession(makeChart([{ b: 0, l: 1, k: 'tap' }, { b: 0.75, l: 2, k: 'tap' }], 'extreme'), { failOnMiss: true });
+    s.pointerDown(99, at(0) - 0.2, 1.99);
+    expect(s.failed).toBe(true);
   });
 });
 
@@ -115,11 +119,19 @@ describe('arrastar enquanto o outro dedo toca', () => {
     expect(judges(s.drainEvents()).sort()).toEqual(['note:perfectPlus', 'note:perfectPlus']);
   });
 
-  it('arrasto que começa um pouco antes da janela, na pista vizinha, ainda vale', () => {
+  it('dedo que encosta um pouco antes na tecla de arrastar e desliza na hora: vale', () => {
     const s = new GameSession(makeChart([{ b: 0, l: 2, k: 'swipe', d: 'left' }]), { failOnMiss: true });
-    s.pointerDown(1, at(0) - 0.6, 1); // encostou cedo, fora da janela
+    s.pointerDown(1, at(0) - 0.25, 2); // encostou 250 ms antes, na pista da tecla
     s.flick(1, at(0) - 0.02, 180);
     expect(judges(s.drainEvents())).toEqual(['note:perfectPlus']);
+  });
+
+  it('arrasto feito na pista vizinha não acerta a tecla de arrastar (e o toque fora da tecla é erro)', () => {
+    const s = new GameSession(makeChart([{ b: 0, l: 2, k: 'swipe', d: 'left' }]), { failOnMiss: true });
+    s.pointerDown(1, at(0) - 0.02, 1);
+    s.flick(1, at(0), 180);
+    expect(s.states[0].status).toBe('pending');
+    expect(s.failed).toBe(true);
   });
 });
 

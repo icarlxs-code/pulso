@@ -145,43 +145,13 @@ export function isStreakAnnouncement(streak: number, milestones: StreakMilestone
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Altura da área-alvo como fração da janela visível. Medido no video_01: a nota ocupa ~0,22 s
- * de pista na zona de acerto, para ~1,03 s visíveis.
+ * Janelas de julgamento em milissegundos, fixas (não dependem do BPM nem da velocidade da pista). [D]
+ * Antes eram frações da área-alvo convertidas pelo BPM, com o BOM chegando a ±285 ms no Extremo a 146 BPM e
+ * ±355 ms no Normal: tocar rápido sem parar nas três pistas pegava quase toda tecla. Agora a tecla só vale perto
+ * do instante dela: PERFEITO+ até ±30 ms, como pedido; o resto em degraus que um polegar de verdade consegue
+ * (dispersão típica de toque no celular: 20–40 ms). O Difícil e o Normal ganham uma folga pequena (×1,1 e ×1,2):
+ * a dificuldade também está na precisão exigida.
  */
-export const TARGET_FRACTION = 0.21;
-/** Margem extra (ms) para o toque ainda contar como BOM. */
-export const TAP_LENIENCY_MS = 35;
-
-export interface WindowFractions {
-  perfectPlus: number;
-  perfect: number;
-  great: number;
-  good: number;
-}
-
-/** Frações da área-alvo para cada categoria. [APK: 0,2 / 0,3 / 1,0 / resto] */
-export const DEFAULT_FRACTIONS: WindowFractions = { perfectPlus: 0.2, perfect: 0.3, great: 1.0, good: 1.45 };
-/**
- * Swipes: o original é mais tolerante (1,0 / 2,0) [APK]. Usamos valores intermediários porque o
- * instante medido é o do reconhecimento do gesto, que já vem um pouco depois do início do movimento.
- */
-export const FLICK_FRACTIONS: WindowFractions = { perfectPlus: 0.6, perfect: 1.0, great: 1.6, good: 2.0 };
-
-/** Limites em ms para que músicas muito lentas ou rápidas continuem justas. [D] */
-const CLAMP_DEFAULT: Record<keyof WindowFractions, [number, number]> = {
-  perfectPlus: [32, 60],
-  perfect: [50, 90],
-  great: [110, 250],
-  good: [150, 320],
-};
-const CLAMP_FLICK: Record<keyof WindowFractions, [number, number]> = {
-  perfectPlus: [60, 120],
-  perfect: [90, 170],
-  great: [140, 260],
-  good: [180, 320],
-};
-
-/** Janelas (±ms) de uma categoria de nota. */
 export interface Windows {
   perfectPlus: number;
   perfect: number;
@@ -189,31 +159,34 @@ export interface Windows {
   good: number;
 }
 
-function clamp(v: number, [lo, hi]: [number, number]): number {
-  return Math.min(hi, Math.max(lo, v));
-}
-
+/** Toque, cabeça de nota longa e nota de fase (Extremo). */
+export const TAP_WINDOWS_MS: Windows = { perfectPlus: 30, perfect: 55, great: 90, good: 125 };
 /**
- * Calcula as janelas a partir do BPM e da dificuldade. Não depende da velocidade escolhida pelo jogador,
- * para que deixar as notas mais lentas não facilite o julgamento.
+ * Arrastar: o instante medido é o começo do movimento reconhecido (o dedo precisa andar um pouco antes de o
+ * gesto existir), então a janela é um pouco maior. (Extremo)
  */
-export function computeWindows(bpm: number, difficulty: Difficulty): { tap: Windows; flick: Windows } {
-  const visible = (DIFFICULTY_RULES[difficulty].visibleBeats * 60) / bpm;
-  const targetMs = visible * TARGET_FRACTION * 1000;
-  const make = (fr: WindowFractions, cl: typeof CLAMP_DEFAULT): Windows => ({
-    perfectPlus: clamp(fr.perfectPlus * targetMs, cl.perfectPlus),
-    perfect: clamp(fr.perfect * targetMs, cl.perfect),
-    great: clamp(fr.great * targetMs, cl.great),
-    good: clamp(fr.good * targetMs, cl.good),
-  });
-  const tap = make(DEFAULT_FRACTIONS, CLAMP_DEFAULT);
-  // margem leve para toques: quem toca um pouco antes ou depois ainda acerta (conta como BOM), sem mudar
-  // as janelas de PERFEITO e ÓTIMO
-  const flick = make(FLICK_FRACTIONS, CLAMP_FLICK);
-  return { tap: { ...tap, good: tap.good + TAP_LENIENCY_MS }, flick: { ...flick, good: flick.good + TAP_LENIENCY_MS } };
+export const FLICK_WINDOWS_MS: Windows = { perfectPlus: 50, perfect: 80, great: 115, good: 150 };
+/** Folga por dificuldade (multiplica as janelas). */
+export const WINDOW_SCALE: Record<Difficulty, number> = { normal: 1.2, hard: 1.1, extreme: 1 };
+/**
+ * Tocar cedo demais (mais cedo que o BOM, até este limite) gasta a tecla como ERROU: quem toca sem parar nas
+ * pistas erra em vez de "pegar" a tecla que vem chegando.
+ */
+export const EARLY_MISS_MS = 200;
+
+const scaled = (w: Windows, k: number): Windows => ({
+  perfectPlus: Math.round(w.perfectPlus * k),
+  perfect: Math.round(w.perfect * k),
+  great: Math.round(w.great * k),
+  good: Math.round(w.good * k),
+});
+
+/** Janelas da dificuldade. O BPM não muda nada (mantido no parâmetro por compatibilidade). */
+export function computeWindows(_bpm: number, difficulty: Difficulty): { tap: Windows; flick: Windows } {
+  const k = WINDOW_SCALE[difficulty];
+  return { tap: scaled(TAP_WINDOWS_MS, k), flick: scaled(FLICK_WINDOWS_MS, k) };
 }
 
-/** Classifica um desvio (ms, negativo = adiantado). Retorna null se estiver fora de todas as janelas. */
 export function classify(deltaMs: number, w: Windows): Exclude<Judgment, 'miss'> | null {
   const a = Math.abs(deltaMs);
   if (a <= w.perfectPlus) return 'perfectPlus';

@@ -4,7 +4,8 @@
 import { FlickRecognizer } from '../engine/gesture';
 
 export interface InputTarget {
-  pointerDown(id: number, t: number, laneX: number): void;
+  /** `injected`: dedo que já estava na tela quando o jogo voltou (não é um toque novo). */
+  pointerDown(id: number, t: number, laneX: number, injected?: boolean): void;
   pointerMove(id: number, t: number, laneX: number): void;
   pointerUp(id: number, t: number, laneX: number): void;
   flick(id: number | null, t: number, angle: number, laneX?: number): void;
@@ -13,6 +14,11 @@ export interface InputTarget {
 export interface InputOptions {
   toSongTime(eventTimeStamp: number): number;
   laneXAt(x: number, y: number): number;
+  /**
+   * O toque caiu na área de jogo (as pistas, da metade da tela para baixo)? Fora dela (placar, laterais) o dedo
+   * é ignorado pela partida: não acerta nem erra.
+   */
+  inPlay?(x: number, y: number): boolean;
   /** Distância mínima do swipe em px CSS. */
   flickDistance(): number;
   /** Chamado em qualquer toque (ex.: "toque para começar"). Se retornar true, o toque não vai para o jogo. */
@@ -36,6 +42,8 @@ interface Finger {
   y: number;
   /** A sessão já sabe deste dedo? (dedo encostado durante a pausa/contagem só entra quando o jogo volta) */
   sent: boolean;
+  /** Encostou fora da área de jogo: a partida nunca fica sabendo deste dedo. */
+  outside?: boolean;
 }
 
 /** Ids dos toques nativos (TouchEvent) ficam numa faixa própria, separada dos ids de ponteiro. */
@@ -88,10 +96,10 @@ export class InputController {
     if (!this.target) return;
     const t = this.opts.toSongTime(performance.now());
     for (const [id, f] of this.fingers) {
-      if (f.sent) continue;
+      if (f.sent || f.outside) continue;
       f.sent = true;
       this.recognizer.down(id, f.x, f.y, performance.now());
-      this.target.pointerDown(id, t, this.opts.laneXAt(f.x, f.y));
+      this.target.pointerDown(id, t, this.opts.laneXAt(f.x, f.y), true);
     }
   }
 
@@ -159,8 +167,9 @@ export class InputController {
     // mesmo id ainda ativo (a soltura anterior se perdeu): fecha o toque antigo antes de abrir o novo
     if (this.fingers.has(id)) this.fingerUp(id, cx, cy, ts, true);
     const swallowed = !!this.opts.onAnyDown?.(id, this.opts.laneXAt(x, y), kind);
-    const live = !swallowed && this.enabled && !!this.target;
-    this.fingers.set(id, { x, y, sent: live });
+    const outside = this.opts.inPlay ? !this.opts.inPlay(x, y) : false;
+    const live = !swallowed && !outside && this.enabled && !!this.target;
+    this.fingers.set(id, { x, y, sent: live, outside });
     this.recognizer.setMinDistance(this.opts.flickDistance());
     this.recognizer.down(id, x, y, ts);
     const laneX = this.opts.laneXAt(x, y);
