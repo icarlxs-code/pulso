@@ -60,3 +60,38 @@ describe('segurando nota longa e tocando outra tecla (iPhone, 01/12)', () => {
     expect(s.failed).toBe(true);
   });
 });
+
+describe('arrasto da nota longa tem de seguir o caminho (01/12)', () => {
+  it('nota longa em curva: levar o dedo para a outra pista bem antes da curva erra', () => {
+    // curva da pista 0 para a 1 entre as batidas 2 e 3
+    const s = new GameSession(makeChart([{ b: 0, l: 0, k: 'hold', e: 4, p: [[2, 0], [3, 1]] }], 'extreme'), { failOnMiss: true });
+    s.pointerDown(1, at(0), 0);
+    // dedo já na pista 1 meio segundo antes de a curva começar
+    for (let tt = at(1); tt < at(4); tt += 0.02) {
+      s.pointerMove(1, tt, 1);
+      s.update(tt);
+    }
+    expect(s.states[0].tailJudgment).toBe('miss');
+  });
+  it('nota longa em curva seguida no tempo certo vale', () => {
+    const s = new GameSession(makeChart([{ b: 0, l: 0, k: 'hold', e: 4, p: [[2, 0], [3, 1]] }], 'extreme'), { failOnMiss: true });
+    s.pointerDown(1, at(0), 0);
+    for (let tt = at(0); tt < at(4); tt += 0.02) {
+      const b = (tt - at(0)) / (at(1) - at(0));
+      s.pointerMove(1, tt, b < 2 ? 0 : b > 3 ? 1 : b - 2);
+      s.update(tt);
+    }
+    s.pointerUp(1, at(4) + 0.01, 1);
+    expect(s.failed).toBe(false);
+    expect(s.states[0].tailJudgment).toBe('perfectPlus');
+  });
+  it('seta no fim da longa: arrastar muito antes não termina a nota; soltar assim é erro', () => {
+    const s = new GameSession(makeChart([{ b: 0, l: 1, k: 'hold', e: 4, d: 'right' }], 'extreme'), { failOnMiss: true });
+    s.pointerDown(1, at(0), 1);
+    s.update(at(4) - 0.4);
+    s.flick(1, at(4) - 0.4, 0, 1.2); // 400 ms antes do fim
+    expect(s.states[0].status).toBe('holding');
+    s.pointerUp(1, at(4) - 0.35, 1.3);
+    expect(s.states[0].tailJudgment).toBe('miss');
+  });
+});

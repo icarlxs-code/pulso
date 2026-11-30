@@ -101,10 +101,14 @@ const HOLD_TOLERANCE = 1.0;
  * escorrega um pouco continua valendo), e o dedo pode vir até 0,3 s atrás da curva (ninguém acompanha um
  * caminho que se move sem atraso). Quem não leva o dedo para a outra pista continua errando.
  */
-const CURVE_TOLERANCE = 0.85;
+const CURVE_TOLERANCE = 0.75;
 const CURVE_LAG_S = 0.3;
 /** Tempo fora do caminho antes de soltar o hold (s). */
 const HOLD_OFF_PATH_GRACE = 0.25;
+/** Na curva a folga fora do caminho é curta: levar o dedo antes da hora (ou não levar) erra. */
+const CURVE_OFF_PATH_GRACE = 0.12;
+/** Quanto o dedo pode ir na frente da curva (s): quase nada — o arrasto tem de seguir o caminho. */
+const CURVE_LEAD_S = 0.04;
 /**
  * O toque só vale para a tecla da pista onde o dedo está (até 0,6 pista do centro dela: um polegar um pouco
  * fora do centro, ou logo depois da divisa, ainda é daquela pista). Nunca acerta a tecla da pista vizinha.
@@ -631,10 +635,10 @@ export class GameSession {
       const note = this.chart.notes[hi] as HoldNote;
       if (st.status === 'holding' && note.endDir) {
         const deltaMs = (t - note.end) * 1000;
-        if (Math.abs(deltaMs) <= this.windows.flick.good) {
-          const j: Judgment = matchesDir(angle, note.endDir)
-            ? (classify(deltaMs, this.windows.flick) ?? 'good')
-            : 'great';
+        // a seta do fim só vale perto do fim (adiantado até o ÓTIMO) e na direção certa; fora disso o arrasto
+        // não termina a nota (o dedo continua segurando; soltar sem a seta certa é erro)
+        if (deltaMs >= -this.windows.flick.great && deltaMs <= this.windows.flick.good && matchesDir(angle, note.endDir)) {
+          const j: Judgment = classify(deltaMs, this.windows.flick) ?? 'good';
           this.finishHold(hi, t, j, deltaMs);
           p.hold = -1;
           p.used = true;
@@ -915,11 +919,11 @@ export class GameSession {
           let off = Math.abs(fx - holdXAt(note, Math.min(t, note.end)));
           if (curve) {
             // dedo um pouco atrás da curva (ou já adiantado para onde ela vai) ainda está no caminho
-            for (let dt = -0.1; dt <= CURVE_LAG_S + 1e-9; dt += 0.05) off = Math.min(off, Math.abs(fx - holdXAt(note, Math.max(note.t, Math.min(note.end, t - dt)))));
+            for (let dt = -CURVE_LEAD_S; dt <= CURVE_LAG_S + 1e-9; dt += 0.02) off = Math.min(off, Math.abs(fx - holdXAt(note, Math.max(note.t, Math.min(note.end, t - dt)))));
           }
           if (off > (curve ? CURVE_TOLERANCE : HOLD_TOLERANCE)) {
             if (st.offPathSince < 0) st.offPathSince = t;
-            else if (t - st.offPathSince > HOLD_OFF_PATH_GRACE) {
+            else if (t - st.offPathSince > (curve ? CURVE_OFF_PATH_GRACE : HOLD_OFF_PATH_GRACE)) {
               // nota longa em curva: quem não leva o dedo para a outra pista não fez a nota (erro);
               // reta: saiu do caminho vale como soltar antes do fim
               if (curve) this.finishHold(hi, t, 'miss', 0);
