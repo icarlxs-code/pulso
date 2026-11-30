@@ -17,6 +17,12 @@ export const VOZ_PARAMS = {
   falta: 3,
   /** Queda de volume que encerra a nota (fração do pico recente). */
   queda: 0.35,
+  /**
+   * Voz forte (acima desta fração do pico recente): nota aguda com vibrato forte faz a altura "piscar" (o
+   * detector perde a voz por instantes); enquanto o volume segue forte, a nota aguenta até `faltaForte` quadros.
+   */
+  forte: 0.3,
+  faltaForte: 5,
 };
 
 const FR = VOZ_HOP / VOZ_SR;
@@ -56,8 +62,9 @@ export function quadros(v: VozEspectro): Quadros {
   for (let i = 0; i < mag.length; i += 97) sample.push(mag[i]);
   const p99 = percentile(sample, 99) + 1e-9;
   const scale = 50 / p99;
-  // candidatos de altura: MIDI 43..85 em passos de 0,1
-  const nc = 420;
+  // candidatos de altura: MIDI 43..96 em passos de 0,1 (até Dó 7: notas agudas esticadas, belting e falsete;
+  // antes ia só até 85 e a nota mais alta da música — a mais marcante — ficava de fora)
+  const nc = 530;
   const cand = new Float32Array(nc);
   const idx: Float32Array[] = [];
   for (let c = 0; c < nc; c++) {
@@ -160,6 +167,12 @@ export function sustentadas(q: Quadros, P = VOZ_PARAMS): Sustentada[] {
     const s = [...a].sort((x, y) => x - y);
     return s[s.length >> 1];
   };
+  // distância de altura sem contar oitava: em nota aguda o detector às vezes lê uma oitava abaixo (erro de
+  // oitava), e isso não pode quebrar a nota longa
+  const dist = (a: number, b: number) => {
+    const d = Math.abs(a - b) % 12;
+    return Math.min(d, 12 - d);
+  };
   while (i < n) {
     if (!voz[i]) {
       i++;
@@ -170,11 +183,12 @@ export function sustentadas(q: Quadros, P = VOZ_PARAMS): Sustentada[] {
     while (k < n) {
       pk = Math.max(pk * 0.99, rms[k]);
       const med = median(buf.slice(-10));
-      const quebra = !voz[k] || rms[k] < pk * P.queda || (flux[k] > lim && Math.abs(midi[k] - med) > 0.6);
-      const salto = voz[k] && Math.abs(midi[k] - med) > P.salto && Math.abs(midi[Math.min(n - 1, k + 1)] - med) > P.salto;
+      const forte = rms[k] > pk * P.forte && rms[k] > ref * 0.15;
+      const quebra = !voz[k] || rms[k] < pk * P.queda || (flux[k] > lim && dist(midi[k], med) > 0.6);
+      const salto = voz[k] && dist(midi[k], med) > P.salto && dist(midi[Math.min(n - 1, k + 1)], med) > P.salto;
       if (salto) break;
       ruim = quebra ? ruim + 1 : 0;
-      if (ruim >= P.falta) break;
+      if (ruim >= (forte ? P.faltaForte : P.falta)) break;
       if (!quebra) {
         j = k;
         buf.push(midi[k]);

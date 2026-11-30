@@ -156,7 +156,9 @@ def vogais_longas(y: np.ndarray, tp: np.ndarray, midi: np.ndarray, prob: np.ndar
             pk = max(pk * 0.995, rms[k])
             quebra = (not voz_on[k]) or flux[k] > lim or rms[k] < pk * 0.4
             ruim = ruim + 1 if quebra else 0
-            if ruim >= 2:
+            # voz forte com vibrato: a altura "pisca"; enquanto o volume segue forte, aguenta mais quadros
+            forte = rms[k] > pk * 0.5
+            if ruim >= (4 if forte else 2):
                 break
             if not quebra:
                 j = k
@@ -176,7 +178,8 @@ def voz(y: np.ndarray, y44: np.ndarray, clar: np.ndarray) -> tuple[list, list, d
         return [], [], {}
     ref = np.percentile(rms[rms > 0], 95) + 1e-9
     ativo = rms > ref * 0.12
-    tp, midi, voiced, prob = _pitch(y, 80, 1000)
+    # até ~2 kHz (Dó 7): nota aguda esticada (belting, falsete) — antes ia até 1 kHz e a nota mais alta ficava de fora
+    tp, midi, voiced, prob = _pitch(y, 80, 2000)
     # (a) ataques espectrais na faixa da voz
     env = librosa.onset.onset_strength(y=y, sr=SR_A, hop_length=HOP, fmax=5000)
     p95 = np.percentile(env, 95) + 1e-9
