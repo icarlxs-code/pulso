@@ -85,8 +85,13 @@ interface PointerState {
 
 /** Distância máxima (em pistas) entre o dedo e o caminho do hold. */
 const HOLD_TOLERANCE = 1.0;
-/** Nota longa em curva: o dedo precisa acompanhar o caminho (até 0,6 pista de distância). */
-const CURVE_TOLERANCE = 0.6;
+/**
+ * Nota longa em curva: o dedo precisa acompanhar o caminho. Folga de 0,85 pista (um polegar fora do centro que
+ * escorrega um pouco continua valendo), e o dedo pode vir até 0,3 s atrás da curva (ninguém acompanha um
+ * caminho que se move sem atraso). Quem não leva o dedo para a outra pista continua errando.
+ */
+const CURVE_TOLERANCE = 0.85;
+const CURVE_LAG_S = 0.3;
 /** Tempo fora do caminho antes de soltar o hold (s). */
 const HOLD_OFF_PATH_GRACE = 0.25;
 /**
@@ -807,7 +812,12 @@ export class GameSession {
         const p = this.pointers.get(st.pointerId);
         if (p) {
           const curve = note.path.some((q) => Math.abs(q.x - note.lane) > 0.01);
-          const off = Math.abs(Math.max(-0.4, Math.min(2.4, p.laneX)) - holdXAt(note, Math.min(t, note.end)));
+          const fx = Math.max(-0.4, Math.min(2.4, p.laneX));
+          let off = Math.abs(fx - holdXAt(note, Math.min(t, note.end)));
+          if (curve) {
+            // dedo um pouco atrás da curva (ou já adiantado para onde ela vai) ainda está no caminho
+            for (let dt = -0.1; dt <= CURVE_LAG_S + 1e-9; dt += 0.05) off = Math.min(off, Math.abs(fx - holdXAt(note, Math.max(note.t, Math.min(note.end, t - dt)))));
+          }
           if (off > (curve ? CURVE_TOLERANCE : HOLD_TOLERANCE)) {
             if (st.offPathSince < 0) st.offPathSince = t;
             else if (t - st.offPathSince > HOLD_OFF_PATH_GRACE) {

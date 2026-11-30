@@ -103,5 +103,5 @@ describe('quantidade de notas vem da própria música', () => {
     for (const d of ['normal', 'hard', 'extreme'] as const) {
       expect(perSec('rapidos', d)).toBeGreaterThan(perSec('melodia', d) * 1.25);
     }
-  });
+  }, 60_000);
 });

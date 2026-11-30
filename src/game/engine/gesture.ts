@@ -29,7 +29,13 @@ interface Track {
   /** Instante em que o movimento atual começou (saiu de perto da âncora). */
   motionT: number | null;
   firedAt: number;
+  /** Amostras recentes (para reancorar quando o dedo desliza devagar o tempo todo). */
+  hist: { x: number; y: number; t: number }[];
 }
+
+/** Um arrasto precisa acontecer dentro desta janela (ms). */
+const QUICK_MS = 260;
+
 
 const DEFAULTS: FlickOptions = { minDistance: 28, restMs: 140, cooldownMs: 90 };
 
@@ -55,41 +61,52 @@ export class FlickRecognizer {
       lastMoveT: t,
       motionT: null,
       firedAt: -Infinity,
+      hist: [{ x, y, t }],
     });
   }
 
   move(id: number, x: number, y: number, t: number): FlickResult | null {
     const tr = this.tracks.get(id);
     if (!tr) return null;
-    const { minDistance, restMs, cooldownMs } = this.opts;
-    const stepDist = Math.hypot(x - tr.lastX, y - tr.lastY);
-    // Dedo parado por algum tempo: reposiciona a âncora no ponto atual.
-    if (stepDist < minDistance * 0.08 && t - tr.lastMoveT > restMs) {
-      tr.ax = x;
-      tr.ay = y;
-      tr.at = t;
-      tr.motionT = null;
-    }
-    if (stepDist >= minDistance * 0.08) tr.lastMoveT = t;
+    const { minDistance, cooldownMs } = this.opts;
     tr.lastX = x;
     tr.lastY = y;
-    const dx = x - tr.ax;
-    const dy = y - tr.ay;
-    const dist = Math.hypot(dx, dy);
-    if (tr.motionT === null && dist > minDistance * 0.25) tr.motionT = t;
-    // arrasto de verdade: percorre a distância mínima depressa (um deslize lento do polegar não é arrasto)
-    const quick = tr.motionT !== null && t - tr.motionT <= 260;
-    if (dist >= minDistance && quick && t - tr.firedAt >= cooldownMs) {
-      const result: FlickResult = { angle: angleOf(dx, dy), t: tr.motionT ?? t };
-      tr.firedAt = t;
-      // Próximo swipe do mesmo dedo parte daqui.
-      tr.ax = x;
-      tr.ay = y;
-      tr.at = t;
-      tr.motionT = null;
-      return result;
+    tr.hist.push({ x, y, t });
+    while (tr.hist.length > 1 && tr.hist[0].t < t - QUICK_MS) tr.hist.shift();
+    if (t - tr.firedAt < cooldownMs) return null;
+    // Arrasto = o dedo andou a distância mínima dentro da janela curta (QUICK_MS). Mede só o movimento recente:
+    // o ponto de partida é a amostra MAIS RECENTE que já está longe o bastante (o trecho rápido do gesto).
+    // Assim um polegar que escorrega devagar o tempo todo (segurando uma nota longa, celular balançando) não
+    // atrapalha: nem vira arrasto (devagar demais) nem "gasta" o arrasto de verdade que vem depois (a seta no
+    // fim da nota longa), e a direção é a do gesto, não a da deriva.
+    const ref = this.reference(tr, x, y, minDistance);
+    if (!ref) return null;
+    const result: FlickResult = { angle: angleOf(x - ref.x, y - ref.y), t: this.motionStart(tr, ref, minDistance) };
+    tr.firedAt = t;
+    // Próximo swipe do mesmo dedo parte daqui.
+    tr.ax = x;
+    tr.ay = y;
+    tr.at = t;
+    tr.hist = [{ x, y, t }];
+    return result;
+  }
+
+  /** Amostra mais recente da janela a pelo menos `need` px da posição atual. */
+  private reference(tr: Track, x: number, y: number, need: number): { x: number; y: number; t: number } | null {
+    for (let i = tr.hist.length - 2; i >= 0; i--) {
+      const h = tr.hist[i];
+      if (Math.hypot(x - h.x, y - h.y) >= need) return h;
     }
     return null;
+  }
+
+  /** Instante em que o trecho rápido começou: a primeira amostra depois de `ref` que já se afastou dela. */
+  private motionStart(tr: Track, ref: { x: number; y: number; t: number }, minDistance: number): number {
+    const i0 = tr.hist.indexOf(ref);
+    for (let i = i0 + 1; i < tr.hist.length; i++) {
+      if (Math.hypot(tr.hist[i].x - ref.x, tr.hist[i].y - ref.y) > minDistance * 0.25) return tr.hist[i - 1].t;
+    }
+    return ref.t;
   }
 
   /** Ao soltar, um movimento curto e rápido ainda pode contar como swipe. */
@@ -97,15 +114,14 @@ export class FlickRecognizer {
     const tr = this.tracks.get(id);
     this.tracks.delete(id);
     if (!tr) return null;
-    const dx = x - tr.ax;
-    const dy = y - tr.ay;
-    const dist = Math.hypot(dx, dy);
-    // ao soltar: o movimento final precisa chegar perto da distância mínima e ser rápido (o polegar que só
-    // rola um pouco ao levantar não conta como arrasto)
-    if (dist >= this.opts.minDistance * 0.85 && t - (tr.motionT ?? t) < 200 && t - tr.firedAt >= this.opts.cooldownMs) {
-      return { angle: angleOf(dx, dy), t: tr.motionT ?? t };
-    }
-    return null;
+    if (t - tr.firedAt < this.opts.cooldownMs) return null;
+    // ao soltar: o movimento final (nos últimos 200 ms) precisa chegar perto da distância mínima (o polegar que
+    // só rola um pouco ao levantar não conta como arrasto)
+    tr.hist.push({ x, y, t });
+    while (tr.hist.length > 1 && tr.hist[0].t < t - 200) tr.hist.shift();
+    const ref = this.reference(tr, x, y, this.opts.minDistance * 0.85);
+    if (!ref) return null;
+    return { angle: angleOf(x - ref.x, y - ref.y), t: this.motionStart(tr, ref, this.opts.minDistance) };
   }
 
   cancel(id: number): void {
