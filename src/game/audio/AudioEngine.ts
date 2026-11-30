@@ -255,9 +255,32 @@ export class AudioEngine {
 
   /** Converte o carimbo de tempo de um evento de entrada (event.timeStamp) em tempo musical. */
   eventSongTime(eventTimeStamp: number): number {
-    // Alguns navegadores antigos usam época do Unix em timeStamp; nesse caso usa o instante atual.
-    const valid = eventTimeStamp > 0 && eventTimeStamp < performance.now() + 1000;
-    return this.songTime(valid ? eventTimeStamp : performance.now());
+    // O carimbo do evento (event.timeStamp) diz há quanto tempo o dedo encostou; normalmente são poucos ms
+    // (o tempo de o sistema entregar o toque). No Safari do iPhone esse carimbo pode vir numa base deslocada
+    // (medido no aparelho do jogador: todo toque chegava ~400 ms "no passado" — o toque na hora certa virava
+    // "cedo demais"/"fora da tecla"). Por isso: a idade do toque é medida contra o relógio do jogo, o
+    // deslocamento fixo é descoberto pelo menor valor recente e descontado, e nenhum toque vale mais de
+    // 100 ms no passado.
+    const now = performance.now();
+    let age = now - eventTimeStamp;
+    if (!Number.isFinite(age) || eventTimeStamp <= 0) age = 0;
+    this.ageHist.push(age);
+    if (this.ageHist.length > 24) this.ageHist.shift();
+    let minAge = Infinity;
+    for (const a of this.ageHist) minAge = Math.min(minAge, a);
+    // deslocamento da base: o menor "atraso" recente acima de alguns ms não é atraso de verdade
+    const base = minAge > 6 ? minAge - 4 : minAge < 0 ? minAge : 0;
+    const real = Math.max(0, Math.min(100, age - base));
+    return this.songTime(now - real);
+  }
+
+  /** Idades recentes dos toques (ms), para descobrir se o carimbo do navegador vem deslocado. */
+  private ageHist: number[] = [];
+
+  /** Deslocamento estimado do carimbo de tempo dos toques (ms), para diagnóstico. */
+  get touchClockSkewMs(): number {
+    if (!this.ageHist.length) return 0;
+    return Math.round(Math.min(...this.ageHist));
   }
 
   private specHist: { t: number; v: Float32Array }[] = [];

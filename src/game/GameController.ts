@@ -572,7 +572,7 @@ export class GameController {
           e.reason === 'stray' ? `Toque fora da tecla (pista ${['esquerda', 'do meio', 'direita'][e.lane]})`
           : e.reason === 'early' ? `Toque cedo demais n${what} da pista ${['esquerda', 'do meio', 'direita'][e.lane]}`
           : `${what[0].toUpperCase()}${what.slice(1)} da pista ${['esquerda', 'do meio', 'direita'][e.lane]} passou sem toque`;
-        this.failDetail = e.detail ?? '';
+        this.failDetail = [e.detail, `relógio do toque corrigido em ${this.audio.touchClockSkewMs} ms`].filter(Boolean).join('; ');
       }
       if (e.type === 'judge') {
         this.hitLog.push({
