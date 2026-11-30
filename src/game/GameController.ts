@@ -21,7 +21,11 @@ const QUALITY = [
 ];
 const QUALITY_KEY = 'hq.quality';
 
-export type GamePhase = 'loading' | 'ready' | 'countdown' | 'playing' | 'paused' | 'failed' | 'finishing' | 'finished' | 'error';
+/** Quanto a música volta ao continuar depois de um erro (s) e quanto dura a animação da volta (s). */
+const REWIND_S = 2;
+const REWIND_ANIM_S = 0.9;
+
+export type GamePhase = 'loading' | 'ready' | 'countdown' | 'rewinding' | 'playing' | 'paused' | 'failed' | 'finishing' | 'finished' | 'error';
 
 export interface GameSettings {
   musicVolume: number;
@@ -95,6 +99,8 @@ export class GameController {
   private clock = new RenderClock();
   private fx: PostFX | null = null;
   private failT: number | null = null;
+  /** Volta da fita depois do erro (tempo da pista de `from` até `to`). */
+  private rewind: { from: number; to: number; t0: number } | null = null;
   /** Registro por nota da última partida (para a auditoria): instante esperado, real e diferença. */
   readonly hitLog: { id: string; expected: number; actual: number; deltaMs: number; judgment: string; part: string; kind?: string }[] = [];
   // resolução adaptativa: mede o intervalo entre quadros e baixa a densidade se não sustentar 60 fps
@@ -368,45 +374,53 @@ export class GameController {
     this.setPhase('failed');
   }
 
-  /** Continua a partir de alguns segundos antes do erro, com a contagem de pontos recomeçando dali. */
+  /**
+   * Continua depois do erro: a pista volta ~2 s de trás para frente (as teclas descem de volta para cima, como
+   * uma fita voltando), e a música solta dali, sem contagem. As teclas que já tinham sido tocadas não voltam;
+   * a que errou e as seguintes continuam vindo normalmente. Pontos e sequência continuam os mesmos.
+   */
   continueFromFail(): void {
     if (this.phase !== 'failed' || !this.session || !this.chart) return;
-    // volta uns segundos antes do erro para o jogador se ajustar; a partida (pontos) segue a mesma
-    const startAt = Math.max(0, (this.failT ?? this.lastSongT) - 3);
+    const from = this.failT ?? this.lastSongT;
+    const startAt = Math.max(0, from - REWIND_S);
     // dedos da tentativa anterior saem; os que estiverem na tela entram quando a música voltar
     this.session.suspend();
     this.session.revive();
-    this.failT = null;
     // tira o ERROU da tela: a partida continua normal; o fogo que sobrou esfria aos poucos
     this.renderer.resetEffects(true);
     this.completeSfx = false;
     this.input.setEnabled(false);
     this.audio.setMusicFade(1);
-    // contagem 3-2-1 com a música parada no ponto, depois toca sozinha (sem precisar tocar na tela)
-    this.setPhase('countdown');
-    let n = 3;
-    this.cb.onCountdown?.(n);
-    this.audio.playSfx('tick', 'ui');
-    this.countdownTimer = window.setInterval(() => {
-      n -= 1;
-      if (n > 0) {
-        this.cb.onCountdown?.(n);
-        this.audio.playSfx('tick', 'ui');
-        return;
-      }
-      window.clearInterval(this.countdownTimer);
-      this.cb.onCountdown?.(0);
-      this.audio.playSfx('go', 'ui');
-      void this.audio.ensure().then(() => {
-        if (this.phase !== 'countdown') return;
-        this.clock.reset();
-        this.audio.play(startAt);
-        // barra que estava sendo segurada no erro: o dedo tem um instante para voltar a ela
-        this.session?.resume(startAt);
-        this.input.setEnabled(!this.setup.autoplay);
-        this.setPhase('playing');
-      });
-    }, 650);
+    this.rewind = { from, to: startAt, t0: performance.now() / 1000 };
+    this.audio.playSfx('swoosh', 'ui', 0, 0.55);
+    this.setPhase('rewinding');
+  }
+
+  /** Tempo da pista durante a volta (desacelera no fim); null quando a volta acabou. */
+  private rewindTime(now: number): number | null {
+    const r = this.rewind;
+    if (!r) return null;
+    const k = Math.min(1, (now - r.t0) / REWIND_ANIM_S);
+    const e = 1 - Math.pow(1 - k, 3);
+    if (k >= 1) return null;
+    return r.from + (r.to - r.from) * e;
+  }
+
+  /** Fim da volta: a música toca do ponto, os toques valem de novo. */
+  private endRewind(): void {
+    const r = this.rewind;
+    this.rewind = null;
+    if (!r || this.phase !== 'rewinding') return;
+    this.failT = null;
+    void this.audio.ensure().then(() => {
+      if (this.phase !== 'rewinding') return;
+      this.clock.reset();
+      this.audio.play(r.to);
+      // barra que estava sendo segurada no erro: o dedo tem um instante para voltar a ela
+      this.session?.resume(r.to);
+      this.input.setEnabled(!this.setup.autoplay);
+      this.setPhase('playing');
+    });
   }
 
   /** Vê o resultado do erro (fim da partida, como antes). */
@@ -498,6 +512,12 @@ export class GameController {
       else if ((s.completed || s.failed) && this.phase === 'playing') this.finish();
     } else if (s && this.phase === 'failed') {
       t = this.failT ?? this.lastSongT;
+    } else if (s && this.phase === 'rewinding') {
+      const rt = this.rewindTime(now);
+      if (rt === null) {
+        t = this.rewind?.to ?? this.lastSongT;
+        this.endRewind();
+      } else t = rt;
     } else if (s && (this.phase === 'paused' || this.phase === 'countdown')) {
       t = this.audio.songTime();
     }
@@ -516,10 +536,13 @@ export class GameController {
       ? 'ready'
       : this.phase === 'finishing' || this.phase === 'finished'
         ? 'complete'
-        : this.phase === 'paused' || this.phase === 'countdown' || this.phase === 'failed'
+        : this.phase === 'paused' || this.phase === 'countdown' || this.phase === 'failed' || this.phase === 'rewinding'
           ? 'paused'
           : 'playing';
-    const drawT = t + (this.setup.settings.visualOffsetMs ?? 0) / 1000;
+    // a imagem usa exatamente o mesmo relógio do julgamento: a tecla está no bloco no instante em que o toque
+    // vale PERFEITO (antes, a calibração automática movia só o julgamento e a tecla chegava antes da hora no
+    // aparelho do jogador: o toque "certinho" virava cedo demais)
+    const drawT = t;
     this.renderer.glFire = !!this.fx && this.fxOn;
     this.renderer.draw(drawT, now, s, mode, hud, this.audio.bands(this.bands));
     if (this.fx && this.fxOn) {

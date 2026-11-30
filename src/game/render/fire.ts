@@ -31,8 +31,8 @@ interface P {
 }
 
 const MAX = 700;
-/** Paleta da chama pela idade (0 = nasceu, 1 = vira fumaça). */
-const RAMP: [number, string][] = [
+/** Paleta padrão da chama pela idade (0 = nasceu, 1 = vira fumaça): fogo de verdade, laranja. */
+const RAMP_FOGO: [number, string][] = [
   [0, '#fff4d6'],
   [0.12, '#ffe08a'],
   [0.3, '#ffb23a'],
@@ -40,6 +40,27 @@ const RAMP: [number, string][] = [
   [0.72, '#e0401a'],
   [0.9, '#8a1a10'],
 ];
+
+function mix(a: string, b: string, k: number): string {
+  const x = hexToRgb(a), y = hexToRgb(b);
+  const c = x.map((v, i) => Math.round(v + (y[i] - v) * k));
+  return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Chama na cor da música: núcleo quase branco, depois a cor do tema bem viva, escurecendo até a brasa.
+ * (Tema verde → fogo verde; roxo → roxo.)
+ */
+export function rampaDoTema(glow: string): [number, string][] {
+  return [
+    [0, mix(glow, '#ffffff', 0.85)],
+    [0.12, mix(glow, '#ffffff', 0.55)],
+    [0.3, mix(glow, '#ffffff', 0.2)],
+    [0.5, glow],
+    [0.72, mix(glow, '#000000', 0.35)],
+    [0.9, mix(glow, '#000000', 0.7)],
+  ];
+}
 const STEPS = 12;
 
 function hexToRgb(h: string): [number, number, number] {
@@ -47,7 +68,7 @@ function hexToRgb(h: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-function rampAt(k: number): [number, number, number] {
+function rampAt(RAMP: [number, string][], k: number): [number, number, number] {
   for (let i = 1; i < RAMP.length; i++) {
     if (k <= RAMP[i][0]) {
       const [k0, c0] = RAMP[i - 1];
@@ -71,6 +92,14 @@ export class FireSystem {
   private spark: HTMLCanvasElement | null = null;
   private rnd = 1;
   private cursor = 0;
+  private ramp: [number, string][] = RAMP_FOGO;
+
+  /** Cor da chama: a do tema da música (`null` = fogo laranja). */
+  setColor(glow: string | null): void {
+    this.ramp = glow ? rampaDoTema(glow) : RAMP_FOGO;
+    this.sprites = [];
+    this.spark = null;
+  }
   /** O fogo é desenhado numa tela pequena (40% da resolução) e esticado: fogo é macio, e custa ~6× menos. */
   private buf: HTMLCanvasElement | null = null;
   private bctx: CanvasRenderingContext2D | null = null;
@@ -100,10 +129,11 @@ export class FireSystem {
       return c;
     };
     for (let i = 0; i < STEPS; i++) {
-      const [r, g, b] = rampAt(i / (STEPS - 1));
+      const [r, g, b] = rampAt(this.ramp, i / (STEPS - 1));
       this.sprites.push(mk(r, g, b, 0.35));
     }
-    this.spark = mk(255, 236, 190, 0.2);
+    const [sr, sg, sb] = rampAt(this.ramp, 0.08);
+    this.spark = mk(sr, sg, sb, 0.2);
   }
 
   reset(): void {

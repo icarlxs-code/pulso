@@ -11,6 +11,7 @@ import {
   JUDGMENT_POINTS,
   classify,
   computeWindows,
+  EARLY_GOOD_SCALE,
   EARLY_MISS_MS,
 } from './rules';
 import type { DifficultyRules, MissPenalty, StreakMilestone, Windows } from './rules';
@@ -175,7 +176,7 @@ export class GameSession {
     }));
     this.endTime = chart.notes.reduce((m, n) => Math.max(m, noteEnd(n)), 0);
     this.stageCount = chart.notes.filter((n) => n.kind === 'stage').length;
-    this.maxGoodS = Math.max(this.windows.tap.good, this.windows.flick.good) / 1000;
+    this.maxGoodS = (Math.max(this.windows.tap.good, this.windows.flick.good) / 1000) * EARLY_GOOD_SCALE;
   }
 
   // ------------------------------------------------------------------ leitura
@@ -218,6 +219,12 @@ export class GameSession {
   }
 
   /** Janela "good" (s) de uma nota. */
+  /** O toque no instante t está dentro da janela da nota? Adiantado vale um pouco mais (tecla acima do bloco). */
+  private inWindow(n: Note, t: number): boolean {
+    const g = this.goodWindowS(n);
+    return t < n.t ? n.t - t <= g * EARLY_GOOD_SCALE : t - n.t <= g;
+  }
+
   private goodWindowS(n: Note): number {
     return (n.kind === 'swipe' ? this.windows.flick.good : this.windows.tap.good) / 1000;
   }
@@ -318,7 +325,7 @@ export class GameSession {
       // tecla de arrastar que outro dedo já encostou (está armada nele) não é deste dedo
       if (n.kind === 'swipe' && mode === 'press' && this.armedByOther(i)) continue;
       const dt = Math.abs(t - n.t);
-      if (dt > this.goodWindowS(n)) continue;
+      if (!this.inWindow(n, t)) continue;
       if (own < 0) {
         own = i;
         ownDt = dt;
@@ -444,7 +451,7 @@ export class GameSession {
       for (let k = Math.max(0, i - 3); k < Math.min(notes.length, i + 4); k++) {
         const m = notes[k];
         if (k === i || m.lane === L || Math.abs(m.t - n.t) > 0.04 || this.states[k].status !== 'pending') continue;
-        if (Math.abs(t - m.t) > this.goodWindowS(m)) continue;
+        if (!this.inWindow(m, t)) continue;
         for (const q of this.pointers.values()) {
           if (Math.abs(Math.max(0, Math.min(2, q.downX)) - m.lane) <= OWN_LANE && (q.hold === i || q.used)) return k;
         }
@@ -586,7 +593,7 @@ export class GameSession {
     const usedLimit = p && p.used ? this.windows.flick.perfect / 1000 : Infinity;
     if (p && p.armed >= 0 && this.states[p.armed].status === 'pending') {
       const n = notes[p.armed];
-      if (Math.abs(t - n.t) <= this.goodWindowS(n)) {
+      if (this.inWindow(n, t)) {
         i = p.armed;
         // direção errada só é erro se o dedo encostou na própria pista da tecla (não na vizinha)
         strict = Math.abs(Math.max(0, Math.min(2, p.downX)) - n.lane) <= OWN_LANE;
@@ -667,7 +674,7 @@ export class GameSession {
       if (n.t - t > this.maxGoodS) break;
       if (n.kind !== 'swipe' || this.states[i].status !== 'pending') continue;
       const dt = Math.abs(t - n.t);
-      if (dt > this.goodWindowS(n)) continue;
+      if (!this.inWindow(n, t)) continue;
       const ok = matchesDir(angle, n.dir);
       if (matchOnly && !ok) continue;
       const s = dt + (ok ? 0 : 1);

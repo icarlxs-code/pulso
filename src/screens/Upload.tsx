@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { back, navigate } from '../app/nav';
-import { addUserSong, audio, getState } from '../app/store';
+import { addUserSong, audio, getState, queueVoice, useApp } from '../app/store';
+import { STORAGE_LIMIT_BYTES, storageCapacity, type Capacity } from '../data/cloud';
 import { fileHash, findExisting } from '../data/dedupe';
 import type { UserSongRecord } from '../data/storage/storage';
 import { readTags } from '../data/media-tags';
@@ -327,6 +328,9 @@ export function Upload() {
       const audioBlob = isVideo(file) ? encodeWav(buf) : file;
       const rec: UserSongRecord = { id, meta, audio: audioBlob, charts: done.charts, cover, createdAt: Date.now() };
       await addUserSong(rec);
+      // agora, no próprio aparelho: separa a voz do cantor e refaz as notas com as sílabas e as vogais
+      // esticadas (a música já pode ser jogada; as notas da voz entram quando terminar)
+      queueVoice(id, buf);
       savedRef.current = rec;
       if (!coverRef.current) setCoverPick(cover);
       setProgress(1);
@@ -359,10 +363,11 @@ export function Upload() {
     <main className="screen upload">
       <ScreenHeader title="Enviar música" onBack={() => back()} />
       <p className="prose">
-        Escolha uma música do seu aparelho. O HIQUESTAR escuta a bateria, o baixo, a voz e a melodia, encontra cada
-        batida e cria as notas nas três dificuldades. Sons esticados e falsetes viram notas longas. A música entra na
-        coleção do jogo e, em poucos minutos (até ~20), o servidor separa voz e instrumentos e refaz as notas (vogais esticadas viram notas longas).
+        Escolha uma música do seu aparelho. O HIQUESTAR escuta a bateria, o baixo e a melodia, encontra cada batida e
+        cria as notas nas três dificuldades. Em seguida, aqui mesmo no aparelho, separa a voz do cantor: as sílabas
+        viram o ritmo das teclas e cada vogal esticada vira uma nota longa do começo ao fim.
       </p>
+      <CapacityCard />
       <label className={`pick${busy ? ' is-busy' : ''}`}>
         <input
           id="upload-file"
@@ -416,9 +421,8 @@ export function Upload() {
             <span><i style={{ background: FAMILY_COLOR.baixo }} /> Baixo</span>
           </div>
           <p className="prose upload__hint" style={{ margin: 0 }}>
-            No aparelho a análise já separa bateria, baixo e melodia. Em poucos minutos (até ~20) o servidor separa a voz do cantor
-            de cada instrumento (voz, bateria, baixo, guitarra/teclado), identifica o estilo e refaz as notas seguindo cada
-            sílaba cantada.
+            Primeiro as batidas, a bateria, o baixo e a melodia. Depois, aqui mesmo no aparelho, a voz do cantor é separada
+            dos instrumentos: as notas passam a seguir cada sílaba cantada e as vogais esticadas viram notas longas.
           </p>
           <div className="pbar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
             <div className="pbar__fill" style={{ width: `${progress * 100}%` }} />
@@ -444,6 +448,7 @@ export function Upload() {
               {results[0].bpm.toFixed(1)} BPM · Normal {results[0].counts.normal} · Difícil {results[0].counts.hard} · Extremo {results[0].counts.extreme} notas
             </span>
           )}
+          <VoiceProgress ids={results.map((r) => r.id)} />
           <div className="actions-row">
             <Button variant="secondary" onClick={() => navigate({ name: 'collection' }, { replace: true })}>
               Coleção
@@ -457,5 +462,63 @@ export function Upload() {
         </section>
       )}
     </main>
+  );
+}
+
+/** Separação da voz rodando no aparelho para as músicas recém-enviadas. */
+function VoiceProgress({ ids }: { ids: string[] }) {
+  const voice = useApp((s) => s.voice);
+  const running = ids.map((id) => voice[id]).filter(Boolean);
+  if (!running.length) {
+    return <span className="prose">Voz do cantor separada: notas longas nas vogais esticadas e sílabas no ritmo do canto.</span>;
+  }
+  const v = running[0]!;
+  return (
+    <div className="voice-progress" role="status">
+      <div className="pbar" aria-hidden="true">
+        <div className="pbar__fill" style={{ width: `${Math.round(v.p * 100)}%` }} />
+      </div>
+      <span className="prose">
+        {v.stage} {Math.round(v.p * 100)}% — aqui no aparelho. Já dá para jogar; as notas da voz entram sozinhas quando terminar.
+      </span>
+    </div>
+  );
+}
+
+/** Quantas músicas ainda cabem no banco (pelo espaço usado e pela média das músicas que já estão lá). */
+function CapacityCard() {
+  const [cap, setCap] = useState<Capacity | null>(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    storageCapacity()
+      .then((c) => alive && setCap(c))
+      .catch(() => alive && setErr(true));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (err) return null;
+  const mb = (b: number) => (b / 1024 ** 2).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+  const pct = cap ? Math.min(1, cap.usedBytes / STORAGE_LIMIT_BYTES) : 0;
+  return (
+    <section className="card capacity" aria-live="polite">
+      {!cap ? (
+        <span className="prose">Calculando o espaço do banco…</span>
+      ) : (
+        <>
+          <strong>
+            {cap.remaining > 0 ? `Você ainda consegue subir cerca de ${cap.remaining} ${cap.remaining === 1 ? 'música' : 'músicas'}` : 'O banco está cheio'}
+          </strong>
+          <div className="pbar" aria-hidden="true">
+            <div className="pbar__fill" style={{ width: `${pct * 100}%` }} />
+          </div>
+          <span className="prose">
+            {mb(cap.usedBytes)} MB de {mb(STORAGE_LIMIT_BYTES)} MB usados por {cap.songs} músicas (média de {mb(cap.avgSongBytes)} MB cada; plano gratuito do
+            Supabase). Excluir músicas repetidas libera espaço.
+          </span>
+        </>
+      )}
+    </section>
   );
 }

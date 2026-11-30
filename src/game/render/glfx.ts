@@ -166,7 +166,7 @@ void main() {
   // fogo por cima (luz somada, como chama de verdade) e brilho quente nas bordas da tela
   c += fl * 1.15;
   float edge = smoothstep(0.1, 0.32, r2) * fire;
-  c += vec3(1.0, 0.38, 0.06) * edge * 0.22;
+  c += tint * edge * 0.26;
   gl_FragColor = vec4(c, 1.0);
 }`;
 

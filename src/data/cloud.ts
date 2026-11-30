@@ -106,3 +106,45 @@ export async function deleteRemoteSong(id: string): Promise<void> {
   if (upd.error) throw upd.error;
   if (!upd.data?.length) throw new Error('O banco recusou a exclusão');
 }
+
+/** Limite de arquivos do plano gratuito do Supabase (o banco de dados em si quase não pesa: só notas). */
+export const STORAGE_LIMIT_BYTES = 1024 ** 3;
+
+export interface Capacity {
+  usedBytes: number;
+  songs: number;
+  avgSongBytes: number;
+  /** Quantas músicas ainda cabem, com a média das que já estão lá. */
+  remaining: number;
+}
+
+/** Espaço usado no armazenamento de arquivos (áudio, capa, análise) e quantas músicas ainda cabem. */
+export async function storageCapacity(): Promise<Capacity> {
+  const list = async (prefix: string) => {
+    const { data, error } = await sb.storage.from(BUCKET).list(prefix, { limit: 1000 });
+    if (error) throw error;
+    return data ?? [];
+  };
+  const folders = (await list('')).map((f) => f.name);
+  let used = 0;
+  let audioBytes = 0;
+  let audioCount = 0;
+  for (let i = 0; i < folders.length; i += 6) {
+    const parts = await Promise.all(folders.slice(i, i + 6).map((f) => list(f).catch(() => [])));
+    for (const files of parts) {
+      for (const x of files) {
+        const size = Number((x.metadata as { size?: number } | null)?.size ?? 0);
+        used += size;
+        if (x.name.startsWith('audio')) {
+          audioBytes += size;
+          audioCount++;
+        }
+      }
+    }
+  }
+  const songs = audioCount;
+  // cada música: o áudio + capa e análise (~1 MB)
+  const avg = songs ? used / songs : 12 * 1024 ** 2;
+  void audioBytes;
+  return { usedBytes: used, songs, avgSongBytes: avg, remaining: Math.max(0, Math.floor((STORAGE_LIMIT_BYTES - used) / avg)) };
+}

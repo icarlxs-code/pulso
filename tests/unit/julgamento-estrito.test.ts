@@ -84,7 +84,7 @@ describe('janela de tempo', () => {
   const notes = [{ b: 0, l: 1, k: 'tap' as const }];
   it('cedo demais (antes do BOM): a tecla é gasta como erro, não fica esperando', () => {
     const s = new GameSession(makeChart(notes, 'extreme'), {});
-    s.pointerDown(1, at(0) - 0.21, 1);
+    s.pointerDown(1, at(0) - 0.27, 1);
     expect(s.states[0].judgment).toBe('miss');
   });
   it('dentro do BOM vale; um pouco antes do PERFEITO+ é PERFEITO', () => {
@@ -142,5 +142,19 @@ describe('uma tecla, um acerto', () => {
     s.update(at(1) + 0.3);
     expect(s.states[0].judgment).toBe('miss');
     expect(s.states[1].judgment).toBe('miss');
+  });
+});
+
+describe('tecla um pouco acima do bloco (vídeo do jogador, 01/12)', () => {
+  it('toque adiantado até 1,4× o BOM vale BOM (não é cedo demais); atrasado continua no BOM normal', async () => {
+    const { GameSession } = await import('../../src/game/engine/session');
+    const notes = [{ b: 0, l: 1, k: 'tap' as const }];
+    const a = new GameSession(makeChart(notes, 'extreme'), { failOnMiss: true });
+    a.pointerDown(1, at(0) - 0.225, 1); // tecla ainda em cima do bloco
+    expect(a.states[0].judgment).toBe('good');
+    expect(a.failed).toBe(false);
+    const b = new GameSession(makeChart(notes, 'extreme'), { failOnMiss: true });
+    b.pointerDown(1, at(0) + 0.2, 1);
+    expect(b.states[0].judgment).toBe('miss');
   });
 });

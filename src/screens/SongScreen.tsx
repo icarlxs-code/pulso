@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { back, navigate } from '../app/nav';
-import { removeUserSong, useApp } from '../app/store';
+import { chartsHaveVoice, queueVoice, removeUserSong, useApp } from '../app/store';
 import { coverUrl } from '../data/catalog';
 import { difficultyLock, songLock } from '../data/progression';
 import { DIFFICULTY_RULES } from '../game/engine/rules';
@@ -24,6 +24,12 @@ export function SongScreen({ songId }: { songId: string }) {
       'normal')
     : 'normal';
   const [diff, setDiff] = useState<Difficulty>(firstOpen);
+  const voice = useApp((s) => s.voice[songId]);
+  // música ainda sem a voz separada (enviada de outro aparelho, envio interrompido): separa aqui, agora
+  const noVoice = !!song?.local && !chartsHaveVoice(song.local.charts as never);
+  useEffect(() => {
+    if (noVoice) queueVoice(songId);
+  }, [noVoice, songId]);
   if (!song) {
     return (
       <main className="screen">
@@ -142,6 +148,16 @@ export function SongScreen({ songId }: { songId: string }) {
       )}
 
       <div style={{ flex: 1 }} />
+      {voice && (
+        <div className="voice-progress" role="status">
+          <div className="pbar" aria-hidden="true">
+            <div className="pbar__fill" style={{ width: `${Math.round(voice.p * 100)}%` }} />
+          </div>
+          <span className="prose">
+            {voice.stage} {Math.round(voice.p * 100)}% — as notas longas da voz entram sozinhas quando terminar.
+          </span>
+        </div>
+      )}
       <Button
         block
         className="btn--hero"

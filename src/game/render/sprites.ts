@@ -13,7 +13,7 @@ export interface ThemeColors {
   glow: string;
 }
 
-export type NoteVariant = 'tap' | 'swipe' | 'stage' | 'holdHead' | 'hitTap' | 'hitSwipe' | 'ghost';
+export type NoteVariant = 'tap' | 'tapLogo' | 'swipe' | 'stage' | 'holdHead' | 'hitTap' | 'hitSwipe' | 'ghost';
 
 function canvas(w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -56,7 +56,7 @@ export class SpriteBank {
     this.barGlow = this.makeBarGlow();
     this.padLabel = this.makePadLabel();
     this.star = this.makeStar();
-    for (const v of ['tap', 'swipe', 'stage', 'holdHead', 'hitTap', 'hitSwipe', 'ghost'] as NoteVariant[]) {
+    for (const v of ['tap', 'tapLogo', 'swipe', 'stage', 'holdHead', 'hitTap', 'hitSwipe', 'ghost'] as NoteVariant[]) {
       this.notes.set(v, this.makeNote(v));
     }
   }
@@ -144,7 +144,39 @@ export class SpriteBank {
     // conteúdo
     const cx = x + w / 2;
     const cy = y + (h - side * 0.4) / 2;
-    if (v === 'tap' || v === 'holdHead') {
+    if (v === 'tapLogo') {
+      // tecla com o símbolo da HIQUESTAR impresso: o "H" com a barra do meio vazada, e a barra branca da tecla
+      // acesa dentro do vão (a tecla continua sendo lida como um toque)
+      const L = Math.min(w * 0.62, (h - side * 0.4) * 0.86);
+      const lx = cx - L / 2, ly = cy - L / 2;
+      const u = L / 100;
+      ctx.save();
+      // relevo: sombra escura deslocada + face na cor da música
+      for (const [dx, dy, fill] of [[0, u * 2.2, 'rgba(0,0,0,0.55)'], [0, 0, hexA(this.theme.glow, 0.34)]] as const) {
+        ctx.beginPath();
+        // pilares do H (o quadrado arredondado sem as fendas de cima e de baixo)
+        ctx.roundRect(lx + dx + 2 * u, ly + dy + 2 * u, 33 * u, 96 * u, 22 * u);
+        ctx.roundRect(lx + dx + 63 * u, ly + dy + 2 * u, 35 * u, 96 * u, 22 * u);
+        ctx.rect(lx + dx + 30 * u, ly + dy + 35 * u, 40 * u, 30 * u);
+        ctx.fillStyle = fill;
+        ctx.fill('nonzero');
+      }
+      // borda clara no topo dos pilares (luz)
+      ctx.strokeStyle = hexA('#ffffff', 0.22);
+      ctx.lineWidth = Math.max(1, u * 1.6);
+      roundRect(ctx, lx + 2 * u, ly + 2 * u, 33 * u, 96 * u, 22 * u);
+      ctx.stroke();
+      roundRect(ctx, lx + 63 * u, ly + 2 * u, 35 * u, 96 * u, 22 * u);
+      ctx.stroke();
+      ctx.restore();
+      // a barra do toque, no vão do H
+      const bw = 44 * u;
+      const bh = Math.max(2, h * 0.05);
+      ctx.drawImage(this.barGlow, cx - this.barGlow.width / 2, cy - this.barGlow.height / 2);
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, cx - bw / 2, cy - bh / 2, bw, bh, bh / 2);
+      ctx.fill();
+    } else if (v === 'tap' || v === 'holdHead') {
       const bw = w * 0.56;
       const bh = Math.max(2, h * 0.045);
       ctx.drawImage(this.barGlow, cx - this.barGlow.width / 2, cy - this.barGlow.height / 2);

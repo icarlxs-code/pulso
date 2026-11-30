@@ -135,6 +135,8 @@ export class Playfield {
     if (!ctx) throw new Error('Canvas 2D indisponível');
     this.ctx = ctx;
     this.theme = theme;
+    // o fogo da sequência tem a cor da música (capa verde → fogo verde); tema cinza/sem cor fica laranja
+    this.fireSys.setColor(vivid(theme.glow) ? theme.glow : null);
   }
 
   setSettings(s: Partial<RenderSettings>): void {
@@ -941,7 +943,7 @@ export class Playfield {
       else if (n.kind === 'swipe') {
         this.drawNoteSprite('swipe', u, n.lane, alpha);
         this.drawSprite(this.sprites!.arrow(n.dir), u, n.lane, alpha);
-      } else this.drawNoteSprite('tap', u, n.lane, alpha);
+      } else this.drawNoteSprite(logoNote(i) ? 'tapLogo' : 'tap', u, n.lane, alpha);
     }
     void mode;
   }
@@ -1186,7 +1188,8 @@ export class Playfield {
     const flick = this.settings.reduceMotion ? 0.85 : 0.75 + 0.25 * Math.sin(now * 13.7) * Math.sin(now * 5.3);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const hot = f > 0.85 ? mixHex('#ffd27a', this.theme.glow, 0.35) : '#ff8a2a';
+    const fc = vivid(this.theme.glow) ? this.theme.glow : '#ff8a2a';
+    const hot = f > 0.85 ? mixHex('#ffffff', fc, 0.6) : fc;
     for (const [lw, a] of [[this.laneW * 0.12, 0.18], [this.laneW * 0.05, 0.35], [2, 0.8]] as const) {
       ctx.globalAlpha = a * (f - 0.2) * flick;
       ctx.lineWidth = lw;
@@ -1226,8 +1229,9 @@ export class Playfield {
       const g = s.getContext('2d')!;
       const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
       gr.addColorStop(0, 'rgba(255,240,200,1)');
-      gr.addColorStop(0.18, hexA(mixHex('#ff8a2a', this.theme.glow, 0.85), 0.8));
-      gr.addColorStop(1, 'rgba(255,80,0,0)');
+      const fc = vivid(this.theme.glow) ? this.theme.glow : '#ff8a2a';
+      gr.addColorStop(0.18, hexA(mixHex(fc, '#ffffff', 0.25), 0.8));
+      gr.addColorStop(1, hexA(fc, 0));
       g.fillStyle = gr;
       g.fillRect(0, 0, 32, 32);
       this.emberSprite = s;
@@ -1601,4 +1605,18 @@ export function fireCurve(streak: number): number {
   if (streak < 100) return 0.5 + ((streak - 50) / 50) * 0.3;
   if (streak < 200) return 0.8 + ((streak - 100) / 100) * 0.2;
   return 1;
+}
+
+/** A cor tem saturação suficiente para colorir o fogo? (capa cinza/preto e branco: fogo laranja) */
+function vivid(hex: string): boolean {
+  const n = parseInt(hex.replace('#', ''), 16);
+  if (!Number.isFinite(n)) return false;
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  return mx > 0 && (mx - mn) / mx > 0.3;
+}
+
+/** Algumas teclas de toque levam o símbolo da HIQUESTAR impresso (uma a cada ~7, sempre as mesmas). */
+function logoNote(i: number): boolean {
+  return ((i * 2654435761) >>> 0) % 7 === 3;
 }

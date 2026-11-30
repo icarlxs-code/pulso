@@ -4,7 +4,7 @@ import { forgetCharts, type SongMeta } from '../data/catalog';
 import { dedupeSongs, sameSong } from '../data/dedupe';
 import { deleteRemoteSong, listRemoteSongs, publishSong, updateRemoteCharts } from '../data/cloud';
 import { chartIsStale, GENERATOR_VERSION } from '../analysis/version';
-import { currentRoute } from './nav';
+import { currentRoute, onRouteChange } from './nav';
 import type { RawChart } from '../game/engine/chart';
 import {
   DEFAULT_SETTINGS,
@@ -32,6 +32,8 @@ export interface AppState {
   settings: Settings;
   progress: Progress;
   online: boolean;
+  /** Músicas sendo refeitas com a voz separada no aparelho (id → etapa e progresso). */
+  voice: Record<string, { stage: string; p: number }>;
 }
 
 let state: AppState = {
@@ -43,6 +45,7 @@ let state: AppState = {
   settings: { ...DEFAULT_SETTINGS },
   progress: emptyProgress(),
   online: typeof navigator === 'undefined' ? true : navigator.onLine,
+  voice: {},
 };
 
 const listeners = new Set<() => void>();
@@ -112,6 +115,8 @@ export async function boot(): Promise<void> {
   window.addEventListener('online', () => setState({ online: true }));
   window.addEventListener('offline', () => setState({ online: false }));
   setState({ status: 'ready' });
+  // músicas deste aparelho que ainda não passaram pela voz (envio interrompido, app fechado no meio): continua
+  for (const rec of userRecords) if (!chartsHaveVoice(rec.charts as never)) queueVoice(rec.id);
 }
 
 let userSongs: SongMeta[] = [];
@@ -345,6 +350,125 @@ async function removeLocal(id: string): Promise<void> {
   const s = userSongs.find((x) => x.id === id);
   if (s?.local) URL.revokeObjectURL(s.local.audioUrl);
   userSongs = userSongs.filter((x) => x.id !== id);
+}
+
+// ------------------------------------------------------------------ voz separada no aparelho
+
+/** Os charts já foram feitos com a voz separada (no aparelho ou no servidor)? Ou corrigidos à mão? */
+export function chartsHaveVoice(charts: Record<string, { version?: string } | undefined> | undefined): boolean {
+  return Object.values(charts ?? {}).some((c) => /\+motor|\+editado/.test(c?.version ?? ''));
+}
+
+const voiceQueue: { id: string; buf?: AudioBuffer }[] = [];
+let voiceBusy = false;
+
+function setVoice(id: string, v: { stage: string; p: number } | null): void {
+  const voice = { ...state.voice };
+  if (v) voice[id] = v;
+  else delete voice[id];
+  setState({ voice });
+}
+
+/**
+ * Refaz os charts de uma música com a voz separada NO APARELHO (sílabas e vogais esticadas): o separador roda
+ * num Web Worker (WebGPU quando há, senão o processador), uma música por vez. O resultado fica no aparelho e vai
+ * para a nuvem. `buf`: áudio já decodificado (o envio e a partida já têm), senão é lido do aparelho.
+ */
+export function queueVoice(id: string, buf?: AudioBuffer): void {
+  if (voiceQueue.some((j) => j.id === id) || state.voice[id]) return;
+  voiceQueue.push({ id, buf });
+  setVoice(id, { stage: 'Na fila para separar a voz…', p: 0 });
+  void pumpVoice();
+}
+
+async function pumpVoice(): Promise<void> {
+  if (voiceBusy) return;
+  const job = voiceQueue.shift();
+  if (!job) return;
+  voiceBusy = true;
+  try {
+    await runVoice(job.id, job.buf);
+  } catch {
+    // falhou (sem memória, sem rede para baixar o separador): a música continua com as notas que já tem
+  } finally {
+    setVoice(job.id, null);
+    voiceBusy = false;
+    void pumpVoice();
+  }
+}
+
+async function stereo44k(buf: AudioBuffer): Promise<[Float32Array, Float32Array]> {
+  let b = buf;
+  if (buf.sampleRate !== 44100) {
+    const off = new OfflineAudioContext(2, Math.ceil(buf.duration * 44100), 44100);
+    const src = off.createBufferSource();
+    src.buffer = buf;
+    src.connect(off.destination);
+    src.start();
+    b = await off.startRendering();
+  }
+  const l = new Float32Array(b.getChannelData(0));
+  const r = new Float32Array(b.numberOfChannels > 1 ? b.getChannelData(1) : b.getChannelData(0));
+  return [l, r];
+}
+
+async function runVoice(id: string, given?: AudioBuffer): Promise<void> {
+  const song = () => state.catalog.find((s) => s.id === id) ?? allSongs.find((s) => s.id === id);
+  const s0 = song();
+  if (s0?.local && chartsHaveVoice(s0.local.charts as never)) return;
+  setVoice(id, { stage: 'Abrindo a música…', p: 0.005 });
+  let buf = given;
+  if (!buf) {
+    const rec = userRecords.find((r) => r.id === id);
+    const ctx = await audio.ensure();
+    const bytes = rec ? await rec.audio.arrayBuffer() : s0?.local ? await (await fetch(s0.local.audioUrl)).arrayBuffer() : null;
+    if (!bytes) return;
+    buf = await ctx.decodeAudioData(bytes);
+  }
+  const [left, right] = await stereo44k(buf);
+  const charts = await new Promise<ChartSet>((resolve, reject) => {
+    const w = new Worker(new URL('../analysis/voz/worker.ts', import.meta.url), { type: 'module' });
+    const sync = () => w.postMessage({ cmd: currentRoute().name === 'game' ? 'pause' : 'resume' });
+    const off = onRouteChange(sync);
+    sync();
+    w.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === 'progress') setVoice(id, { stage: m.stage, p: m.p });
+      else if (m.type === 'done') {
+        off();
+        w.terminate();
+        resolve(m.charts as ChartSet);
+      } else {
+        off();
+        w.terminate();
+        reject(new Error(m.message));
+      }
+    };
+    w.onerror = () => {
+      off();
+      w.terminate();
+      reject(new Error('A separação da voz falhou neste aparelho.'));
+    };
+    const modelUrl = new URL('modelos/voz-mdx-kuielab.onnx', document.baseURI).href;
+    w.postMessage({ id, left, right, modelUrl }, [left.buffer, right.buffer]);
+  });
+  // alguém corrigiu à mão enquanto separávamos: não troca
+  const now = song();
+  if (now?.local && Object.values(now.local.charts).some((c) => (c as { version?: string })?.version?.includes('+editado'))) return;
+  if (now?.local) {
+    now.local.charts = charts as never;
+    forgetCharts(id);
+  }
+  const rec = userRecords.find((r) => r.id === id);
+  if (rec) {
+    rec.charts = charts;
+    await storage.putSong(rec).catch(() => undefined);
+  }
+  await storage.set(`charts:${id}`, { version: GENERATOR_VERSION, charts }).catch(() => undefined);
+  updateRemoteCharts(id, charts).catch(() => {
+    // ainda não publicada (sem conexão): vai junto quando publicar
+  });
+  setState({ catalog: state.catalog.map((s) => (s.id === id && s.local ? { ...s, local: { ...s.local, charts: charts as never } } : s)) });
 }
 
 function applyMotionClass(on: boolean): void {

@@ -28,6 +28,9 @@ def precisa(charts: dict) -> bool:
     versoes = [c.get('version', '') for c in (charts or {}).values() if isinstance(c, dict)]
     if any('+editado' in v for v in versoes):
         return False
+    # voz já separada no próprio aparelho, na hora do envio: o app fez o trabalho todo
+    if versoes and all('+motorapp' in v for v in versoes):
+        return False
     return not versoes or any(f'+motor{VERSAO}' not in v for v in versoes)
 
 

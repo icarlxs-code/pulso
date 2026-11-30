@@ -2358,3 +2358,23 @@ input[type='range']::-moz-range-thumb {
     transform: translateZ(0);
   }
 }
+
+/* separação da voz no aparelho (envio e tela da música) */
+.voice-progress {
+  display: grid;
+  gap: var(--s-2);
+  margin: var(--s-3) 0;
+}
+.voice-progress .prose {
+  font-size: var(--fs-sm);
+  opacity: 0.85;
+}
+.capacity {
+  display: grid;
+  gap: var(--s-2);
+  margin-bottom: var(--s-4);
+}
+.capacity .prose {
+  font-size: var(--fs-sm);
+  opacity: 0.8;
+}

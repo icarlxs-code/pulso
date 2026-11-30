@@ -175,7 +175,12 @@ export const WINDOW_SCALE: Record<Difficulty, number> = { normal: 1.2, hard: 1.1
  * Tocar cedo demais (mais cedo que o BOM, até este limite) gasta a tecla como ERROU: quem toca sem parar nas
  * pistas erra em vez de "pegar" a tecla que vem chegando.
  */
-export const EARLY_MISS_MS = 260;
+export const EARLY_MISS_MS = 300;
+/**
+ * Toque adiantado ainda vale BOM até esta fração a mais da janela do BOM (a tecla um pouco acima do bloco).
+ * Medido no vídeo do jogador (01/12): com a tecla ainda em cima do bloco o toque chegava ~170–230 ms antes.
+ */
+export const EARLY_GOOD_SCALE = 1.4;
 
 const scaled = (w: Windows, k: number): Windows => ({
   perfectPlus: Math.round(w.perfectPlus * k),
