@@ -32,7 +32,7 @@ Qual nota um toque acerta [D, regras estritas pedidas pelo jogador em 30/11]:
    pelos dois dedos juntos;
 2. na mesma pista vale a nota mais cedo; só passa para a seguinte se a mais cedo já estiver fora do ÓTIMO;
 3. **toque sem tecla por perto é erro** (encerra a partida): quem toca sem parar nas pistas perde;
-4. **cedo demais** (antes do BOM, até 200 ms antes) gasta a tecla como erro; **tarde demais** a tecla já errou;
+4. **cedo demais** (antes do BOM, até 260 ms antes) gasta a tecla como erro; **tarde demais** a tecla já errou;
 5. uma tecla é consumida uma vez; dois dedos na mesma tecla: um acerta, o outro é toque fora da tecla;
 6. **nada acerta sozinho**: deslizar o dedo por cima das teclas não toca; terminar uma nota longa com o dedo na
    tela não começa a próxima (precisa de um toque novo);
@@ -64,13 +64,15 @@ no Extremo a 146 BPM e ±355 ms no Normal, e tocar sem parar pegava quase toda t
 
 | Categoria | Toque, cabeça de longa, fase (Extremo) | Arrastar (Extremo) | Pontos brutos |
 |---|---|---|---|
-| PERFEITO+ | ±30 ms | ±50 ms | 250 |
-| PERFEITO | ±55 ms | ±80 ms | 215 |
-| ÓTIMO | ±90 ms | ±115 ms | 160 |
-| BOM | ±125 ms | ±150 ms | 90 |
-| ERROU | passou sem toque; toque antes do BOM (até 200 ms antes); toque fora de tecla; arrasto na direção errada com o dedo na tecla | | 0 |
+| PERFEITO+ | ±35 ms | ±55 ms | 250 |
+| PERFEITO | ±65 ms | ±90 ms | 215 |
+| ÓTIMO | ±110 ms | ±135 ms | 160 |
+| BOM | ±170 ms | ±190 ms | 90 |
+| ERROU | passou sem toque; toque antes do BOM (até 260 ms antes); toque fora de tecla; arrasto na direção errada com o dedo na tecla | | 0 |
 
-Difícil ×1,1 e Normal ×1,2 (a dificuldade também está na precisão exigida). O arrastar tem janela maior porque o
+Difícil ×1,1 e Normal ×1,2 (a dificuldade também está na precisão exigida). Em 01/12 a folga cresceu a pedido do
+jogador: a tecla um pouco acima ou um pouco abaixo dos blocos ainda vale, como ÓTIMO ou BOM (no Extremo, o BOM
+vai até ~3/4 do comprimento da tecla na tela). O arrastar tem janela maior porque o
 instante medido é o começo do movimento reconhecido. Testes: `tests/unit/julgamento-estrito.test.ts` (tocar sem
 parar nas três pistas encerra no primeiro toque fora da tecla; toques aleatórios nunca acertam tecla longe) e
 `tests/unit/multitoque-matriz.test.ts` (22 casos de vários dedos); no jogo de verdade,

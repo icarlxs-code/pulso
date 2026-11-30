@@ -321,7 +321,7 @@ describe('falha (como no original: um erro encerra a partida)', () => {
     const s = new GameSession(makeChart(notes), { failOnMiss: true });
     s.pointerDown(1, 1.0, 0);
     s.pointerUp(1, 1.04, 0);
-    s.pointerDown(2, 2.0 - 0.17, 1); // 170 ms antes da tecla da pista 1 (BOM vai até 138 ms no Difícil)
+    s.pointerDown(2, 2.0 - 0.22, 1); // 220 ms antes da tecla da pista 1 (BOM vai até 187 ms no Difícil)
     expect(s.failed).toBe(true);
     expect(s.states[1].status).toBe('missed');
     const f = s.drainEvents().find((e) => e.type === 'fail');
@@ -329,7 +329,7 @@ describe('falha (como no original: um erro encerra a partida)', () => {
   });
   it('tocar depois que a tecla passou da janela não acerta: ela já errou', () => {
     const s = new GameSession(makeChart(notes), { failOnMiss: true });
-    s.pointerDown(1, 1.0 + 0.15, 0); // 150 ms atrasado
+    s.pointerDown(1, 1.0 + 0.2, 0); // 200 ms atrasado (BOM até 187 ms no Difícil)
     expect(s.states[0].status).toBe('missed');
     expect(s.failed).toBe(true);
   });

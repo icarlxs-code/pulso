@@ -2,7 +2,7 @@
   "constante": {
     "notesOnDrums": 0.552,
     "kindAccuracy": 0.963,
-    "ms": 611,
+    "ms": 680,
     "bpmTrue": 120,
     "bpmDetected": 120,
     "tempoChanges": 0,
@@ -29,9 +29,9 @@
     }
   },
   "acelerando": {
-    "notesOnDrums": 0.613,
+    "notesOnDrums": 0.598,
     "kindAccuracy": 0.949,
-    "ms": 617,
+    "ms": 501,
     "bpmTrue": 96,
     "bpmDetected": 96.1,
     "tempoChanges": 61,
@@ -50,7 +50,7 @@
       "p95AbsMs": 1.7
     },
     "notes": {
-      "count": 111,
+      "count": 107,
       "onOnset": 0.989,
       "onTruth": 1,
       "meanAbsMs": 0.7,
@@ -58,9 +58,9 @@
     }
   },
   "mudanca": {
-    "notesOnDrums": 0.571,
+    "notesOnDrums": 0.551,
     "kindAccuracy": 0.969,
-    "ms": 500,
+    "ms": 559,
     "bpmTrue": 100,
     "bpmDetected": 99.94,
     "tempoChanges": 67,
@@ -79,7 +79,7 @@
       "p95AbsMs": 1.4
     },
     "notes": {
-      "count": 117,
+      "count": 112,
       "onOnset": 1,
       "onTruth": 1,
       "meanAbsMs": 0.7,
@@ -87,9 +87,9 @@
     }
   },
   "pausas": {
-    "notesOnDrums": 0.554,
+    "notesOnDrums": 0.548,
     "kindAccuracy": 0.87,
-    "ms": 525,
+    "ms": 491,
     "bpmTrue": 110,
     "bpmDetected": 110,
     "tempoChanges": 0,
@@ -108,7 +108,7 @@
       "p95AbsMs": 1.1
     },
     "notes": {
-      "count": 79,
+      "count": 78,
       "onOnset": 1,
       "onTruth": 1,
       "meanAbsMs": 0.7,
@@ -116,7 +116,7 @@
     }
   },
   "sincope": {
-    "notesOnDrums": 0.387,
+    "notesOnDrums": 0.411,
     "kindAccuracy": 0.976,
     "ms": 434,
     "bpmTrue": 100,
@@ -137,7 +137,7 @@
       "p95AbsMs": 0
     },
     "notes": {
-      "count": 98,
+      "count": 95,
       "onOnset": 1,
       "onTruth": 1,
       "meanAbsMs": 0.6,
@@ -145,9 +145,9 @@
     }
   },
   "bateria": {
-    "notesOnDrums": 0.492,
+    "notesOnDrums": 0.48,
     "kindAccuracy": 0.974,
-    "ms": 433,
+    "ms": 424,
     "bpmTrue": 128,
     "bpmDetected": 128,
     "tempoChanges": 0,
@@ -166,7 +166,7 @@
       "p95AbsMs": 0.5
     },
     "notes": {
-      "count": 131,
+      "count": 128,
       "onOnset": 1,
       "onTruth": 1,
       "meanAbsMs": 0.5,
@@ -174,9 +174,9 @@
     }
   },
   "agudos": {
-    "notesOnDrums": 0.117,
+    "notesOnDrums": 0.096,
     "kindAccuracy": 0.995,
-    "ms": 383,
+    "ms": 442,
     "bpmTrue": 118,
     "bpmDetected": 118,
     "tempoChanges": 0,
@@ -195,7 +195,7 @@
       "p95AbsMs": 0.7
     },
     "notes": {
-      "count": 116,
+      "count": 109,
       "onOnset": 1,
       "onTruth": 1,
       "meanAbsMs": 0.6,
@@ -205,7 +205,7 @@
   "graves": {
     "notesOnDrums": 1,
     "kindAccuracy": 1,
-    "ms": 475,
+    "ms": 444,
     "bpmTrue": 90,
     "bpmDetected": 90,
     "tempoChanges": 0,
@@ -224,7 +224,7 @@
       "p95AbsMs": 0.6
     },
     "notes": {
-      "count": 77,
+      "count": 71,
       "onOnset": 0.923,
       "onTruth": 1,
       "meanAbsMs": 0.4,
@@ -232,9 +232,9 @@
     }
   },
   "rapidos": {
-    "notesOnDrums": 0.694,
+    "notesOnDrums": 0.676,
     "kindAccuracy": 1,
-    "ms": 446,
+    "ms": 379,
     "bpmTrue": 170,
     "bpmDetected": 170,
     "tempoChanges": 0,
@@ -253,7 +253,7 @@
       "p95AbsMs": 0.5
     },
     "notes": {
-      "count": 116,
+      "count": 113,
       "onOnset": 1,
       "onTruth": 1,
       "meanAbsMs": 0.4,
@@ -261,9 +261,9 @@
     }
   },
   "melodia": {
-    "notesOnDrums": 0.514,
+    "notesOnDrums": 0.515,
     "kindAccuracy": 0.878,
-    "ms": 479,
+    "ms": 397,
     "bpmTrue": 84,
     "bpmDetected": 84,
     "tempoChanges": 0,
@@ -282,7 +282,7 @@
       "p95AbsMs": 0.6
     },
     "notes": {
-      "count": 42,
+      "count": 38,
       "onOnset": 0.935,
       "onTruth": 1,
       "meanAbsMs": 0.6,

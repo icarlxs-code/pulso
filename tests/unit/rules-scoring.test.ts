@@ -5,15 +5,15 @@ import { angleDiff, angleOf, FlickRecognizer, matchesDir, nearestDir } from '../
 import { makeChart } from './helpers';
 
 describe('janelas de julgamento', () => {
-  it('são fixas em ms (não dependem do BPM): PERFEITO+ ±30 ms no Extremo, folga pequena no Difícil e no Normal', () => {
+  it('são fixas em ms (não dependem do BPM): PERFEITO+ ±35 ms no Extremo, folga pequena no Difícil e no Normal', () => {
     const w = computeWindows(125, 'extreme').tap;
-    expect(w).toEqual({ perfectPlus: 30, perfect: 55, great: 90, good: 125 });
+    expect(w).toEqual({ perfectPlus: 35, perfect: 65, great: 110, good: 170 });
     expect(computeWindows(60, 'extreme').tap).toEqual(w);
     expect(computeWindows(200, 'extreme').tap).toEqual(w);
-    expect(computeWindows(120, 'hard').tap.good).toBe(138);
-    expect(computeWindows(120, 'normal').tap.good).toBe(150);
+    expect(computeWindows(120, 'hard').tap.good).toBe(187);
+    expect(computeWindows(120, 'normal').tap.good).toBe(204);
     // nada de BOM a ±285 ms como antes (tocar sem parar pegava as teclas)
-    expect(computeWindows(146, 'extreme').tap.good).toBeLessThanOrEqual(130);
+    expect(computeWindows(146, 'extreme').tap.good).toBeLessThanOrEqual(175);
   });
 
   it('classifica desvios adiantados e atrasados igualmente', () => {

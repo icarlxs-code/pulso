@@ -151,6 +151,9 @@ export function isStreakAnnouncement(streak: number, milestones: StreakMilestone
  * do instante dela: PERFEITO+ até ±30 ms, como pedido; o resto em degraus que um polegar de verdade consegue
  * (dispersão típica de toque no celular: 20–40 ms). O Difícil e o Normal ganham uma folga pequena (×1,1 e ×1,2):
  * a dificuldade também está na precisão exigida.
+ * Ajuste de 01/12 (pedido do jogador: "aceitar um pouquinho fora"): a tecla ainda um pouco acima ou um pouco
+ * abaixo dos blocos vale, com nota menor. No Extremo o BOM vai até ±170 ms (≈ 3/4 do comprimento da tecla na
+ * tela); o centro (PERFEITO+) quase não mudou. Tocar sem parar continua perdendo: toque sem tecla perto é erro.
  */
 export interface Windows {
   perfectPlus: number;
@@ -160,19 +163,19 @@ export interface Windows {
 }
 
 /** Toque, cabeça de nota longa e nota de fase (Extremo). */
-export const TAP_WINDOWS_MS: Windows = { perfectPlus: 30, perfect: 55, great: 90, good: 125 };
+export const TAP_WINDOWS_MS: Windows = { perfectPlus: 35, perfect: 65, great: 110, good: 170 };
 /**
  * Arrastar: o instante medido é o começo do movimento reconhecido (o dedo precisa andar um pouco antes de o
  * gesto existir), então a janela é um pouco maior. (Extremo)
  */
-export const FLICK_WINDOWS_MS: Windows = { perfectPlus: 50, perfect: 80, great: 115, good: 150 };
+export const FLICK_WINDOWS_MS: Windows = { perfectPlus: 55, perfect: 90, great: 135, good: 190 };
 /** Folga por dificuldade (multiplica as janelas). */
 export const WINDOW_SCALE: Record<Difficulty, number> = { normal: 1.2, hard: 1.1, extreme: 1 };
 /**
  * Tocar cedo demais (mais cedo que o BOM, até este limite) gasta a tecla como ERROU: quem toca sem parar nas
  * pistas erra em vez de "pegar" a tecla que vem chegando.
  */
-export const EARLY_MISS_MS = 200;
+export const EARLY_MISS_MS = 260;
 
 const scaled = (w: Windows, k: number): Windows => ({
   perfectPlus: Math.round(w.perfectPlus * k),

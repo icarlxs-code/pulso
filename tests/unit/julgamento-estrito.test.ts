@@ -84,7 +84,7 @@ describe('janela de tempo', () => {
   const notes = [{ b: 0, l: 1, k: 'tap' as const }];
   it('cedo demais (antes do BOM): a tecla é gasta como erro, não fica esperando', () => {
     const s = new GameSession(makeChart(notes, 'extreme'), {});
-    s.pointerDown(1, at(0) - 0.16, 1);
+    s.pointerDown(1, at(0) - 0.21, 1);
     expect(s.states[0].judgment).toBe('miss');
   });
   it('dentro do BOM vale; um pouco antes do PERFEITO+ é PERFEITO', () => {
@@ -100,7 +100,7 @@ describe('janela de tempo', () => {
   });
   it('depois do BOM a tecla já errou; o toque atrasado não a recupera', () => {
     const s = new GameSession(makeChart(notes, 'extreme'), {});
-    s.pointerDown(1, at(0) + 0.13, 1);
+    s.pointerDown(1, at(0) + 0.18, 1);
     expect(s.states[0].judgment).toBe('miss');
     expect(s.counts.perfectPlus + s.counts.perfect + s.counts.great + s.counts.good).toBe(0);
   });
