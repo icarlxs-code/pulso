@@ -2,6 +2,7 @@
 import { holdTicks } from './chart';
 import {
   DIFFICULTY_RULES,
+  HOLD_FULL_BONUS,
   HOLD_TICK_POINTS,
   JUDGMENT_POINTS,
   MEDALS,
@@ -147,6 +148,7 @@ export function computeScoreScale(chart: Chart, penalty: MissPenalty = 'reset'):
     }
     const ch = tracker.apply('perfectPlus');
     raw += JUDGMENT_POINTS.perfectPlus * ch.multiplierBefore;
+    if (e.kind === 'note' && e.order === 2) raw += HOLD_FULL_BONUS * tracker.multiplier;
     if (e.kind === 'stage') stages++;
   }
   const f = STAGE_BONUS_FRACTION;

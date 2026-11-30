@@ -125,6 +125,13 @@ export const STAGE_BONUS_FRACTION = 0.012;
 
 /** Pontos brutos por batida intermediária de hold mantido. [APK: 50] */
 export const HOLD_TICK_POINTS = 50;
+/**
+ * Bônus de nota longa segurada até o fim (× multiplicador). [D] A longa vale de forma acumulativa: cada batida
+ * segurada soma; soltar antes ganha só o que segurou (e a nota final cai na proporção); segurar até o fim
+ * ganha este bônus a mais. A cada 5 longas completas seguidas, a tela comemora.
+ */
+export const HOLD_FULL_BONUS = 100;
+export const HOLD_COMBO_EVERY = 5;
 
 /** Graus acima de ★5 (frações da pontuação máxima). [APK] Nomes próprios do Pulso. */
 export const MEDALS = [

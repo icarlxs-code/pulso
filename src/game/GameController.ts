@@ -591,6 +591,12 @@ export class GameController {
         if (e.multiplierChanged && e.multiplier > 1) this.audio.playSfx('mult', 'sfx', 0, multRate(e.multiplier));
         if (e.milestone?.full) this.audio.playSfx('fire', 'sfx');
       }
+      // longa segurada até o fim: um sino curto (sobe de tom com a sequência de longas); 5 seguidas: chamada grande
+      if (e.type === 'holdEnd' && e.full) this.audio.playSfx('star', 'sfx', 0, Math.min(1.6, 0.9 + 0.08 * ((this.session?.holdStreak ?? 1) % 5)));
+      if (e.type === 'holdCombo') {
+        this.audio.playSfx('mult', 'sfx', 0, 1.25);
+        if (this.setup.settings.haptics) navigator.vibrate?.([20, 40, 30]);
+      }
       if (e.type === 'judge' && e.judgment !== 'miss' && e.note.kind === 'stage' && this.setup.settings.haptics) {
         navigator.vibrate?.(22);
       }

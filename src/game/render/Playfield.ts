@@ -117,6 +117,14 @@ export class Playfield {
   private stageFlashT0 = -1e9;
   /** Explosão de marco de sequência (×2…×5). */
   private burst: { t0: number; mult: number; color: string } | null = null;
+  /** Nível da sequência (0 = ×1 … 1 = ×5), suavizado: a tela inteira muda de estado a cada marco. */
+  private tier = 0;
+  /** Ondas de choque atravessando a pista (marcos e longas em sequência). */
+  private shocks: { t0: number; color: string; big: boolean }[] = [];
+  /** Feixe de luz horizontal na linha do julgamento (PERFEITO+ a partir do ×3). */
+  private beamT0 = -1e9;
+  /** Avisos de nota longa: "LONGA PERFEITA +N" e "5 LONGAS PERFEITAS". */
+  private holdPops: { t0: number; x: number; text: string; sub: string; big: boolean }[] = [];
   private bgLayers: { off: HTMLCanvasElement; on: HTMLCanvasElement } | null = null;
   private glowGrad: { hitBelow: CanvasGradient; hitAbove: CanvasGradient; missBelow: CanvasGradient; missAbove: CanvasGradient } | null = null;
   private flareGrad: CanvasGradient | null = null;
@@ -294,7 +302,10 @@ export class Playfield {
               miss: false,
             });
           }
-          if (e.judgment === 'perfectPlus') this.flareT0 = now;
+          if (e.judgment === 'perfectPlus') {
+            this.flareT0 = now;
+            if (e.multiplier >= 3) this.beamT0 = now;
+          }
           this.spawnSparks(lane, e.judgment === 'perfectPlus' ? 10 : 6);
           if (e.note.kind === 'stage') this.rings.push({ x: this.x(0, lane), y: this.yPad, t0: now });
           break;
@@ -302,6 +313,8 @@ export class Playfield {
         case 'streak':
           if (!e.broken && e.announce && e.streak >= 50) this.fireKickT0 = now;
           if (e.multiplierChanged && e.multiplier > 1 && !e.broken) {
+            // como na referência: a cada marco uma onda de choque atravessa a pista inteira
+            this.shocks.push({ t0: now, color: toneColor(e.milestone?.tone ?? 'purple'), big: e.multiplier >= 4 });
             this.burst = { t0: now, mult: e.multiplier, color: toneColor(e.milestone?.tone ?? 'purple') };
             this.spawnBurstSparks(e.multiplier, this.burst.color);
           }
@@ -324,6 +337,15 @@ export class Playfield {
           break;
         case 'holdEnd':
           this.holdingLanes.delete(e.note.lane);
+          if (e.full) {
+            this.holdPops.push({ t0: now, x: this.x(0, holdXAt(e.note, e.note.end)), text: 'LONGA PERFEITA', sub: `+${Math.round(e.points)}`, big: false });
+            this.spawnSparks(Math.round(holdXAt(e.note, e.note.end)) as Lane, 14);
+          }
+          break;
+        case 'holdCombo':
+          this.holdPops.push({ t0: now, x: this.cx, text: `${e.count} LONGAS PERFEITAS`, sub: 'SEGUROU TUDO!', big: true });
+          this.shocks.push({ t0: now, color: this.theme.glow, big: true });
+          this.fireKickT0 = now;
           break;
         case 'fail':
           this.failT0 = now;
@@ -404,7 +426,11 @@ export class Playfield {
     this.completeT0 = -1;
     this.failT0 = -1;
     this.burst = null;
+    this.shocks = [];
+    this.holdPops = [];
+    this.beamT0 = -1e9;
     if (!keepHeat) {
+      this.tier = 0;
       this.heat = 0;
       this.fire = 0;
       this.embers.length = 0;
@@ -450,6 +476,10 @@ export class Playfield {
     this.fire = hs.fire;
     this.chill = hs.chill;
     this.litLevel = Math.min(1, this.heat * 1.15);
+    {
+      const goal = mode === 'playing' && this.failT0 < 0 ? Math.max(0, Math.min(1, ((hud.multiplier ?? 1) - 1) / 4)) : mode === 'paused' ? this.tier : 0;
+      this.tier += (goal - this.tier) * Math.min(1, dt * (goal > this.tier ? 2.5 : 0.8));
+    }
     this.drawBackground(t, session, mode);
     if (!this.trackLayer) this.trackLayer = this.buildTrack();
     const fade = this.completeT0 > 0 ? Math.max(0, 1 - (now - this.completeT0) / 0.8) : 1;
@@ -457,6 +487,7 @@ export class Playfield {
     ctx.drawImage(this.trackLayer, 0, 0, this.W, this.H);
     // fogo de partículas (o mesmo com ou sem WebGL): só nas bordas da pista e embaixo dos blocos
     this.fireSys.draw(ctx, this.fireGeom(), this.failT0 > 0 ? 0 : this.fire, dt, now, this.settings.reduceMotion);
+    if (session && mode === 'playing') this.drawTierTint();
     if (session && mode === 'playing') this.drawHeatFx(t, now, session);
     this.drawZoneFire(now);
     this.drawLaneGlows(now);
@@ -472,8 +503,12 @@ export class Playfield {
     this.drawEmbers(dt);
     ctx.globalAlpha = 1;
     this.drawRings(now);
+    this.drawShocks(now);
+    if (session) this.drawHoldMeters(t, session);
     this.drawStageBanner(now);
+    this.drawBeam(now);
     this.drawJudgment(now);
+    this.drawHoldPops(now);
     if (mode === 'ready') this.dim(0.45);
     else this.drawHud(hud, t, session, now);
     if (this.burst) this.drawBurst(now);
@@ -1029,6 +1064,168 @@ export class Playfield {
    * Animação da sequência: a pista pulsa na batida, colunas de luz sobem nas laterais seguindo a música e
    * um halo cresce no placar. Tudo proporcional à febre: sem sequência, nada disso aparece.
    */
+  /**
+   * Pistas ganhando a cor da música a cada marco (referência: cinza no ×1, cada vez mais coloridas de baixo
+   * para cima até o ×5).
+   */
+  private drawTierTint(): void {
+    const k = this.tier;
+    if (k < 0.02 || this.settings.reduceFlash) return;
+    const ctx = this.ctx;
+    ctx.save();
+    this.quad(ctx, this.uBottom, 1.02, -0.5, 2.5);
+    const g = ctx.createLinearGradient(0, this.H, 0, this.yTop);
+    g.addColorStop(0, hexA(this.theme.glow, 0.1 + 0.42 * k));
+    g.addColorStop(0.45, hexA(this.theme.glow, 0.05 + 0.22 * k));
+    g.addColorStop(1, hexA(this.theme.glow, 0));
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** Ondas de choque: um anel que se abre do meio da pista até passar da tela, com clarão rápido. */
+  private drawShocks(now: number): void {
+    if (!this.shocks.length || this.settings.reduceFlash) {
+      this.shocks.length = 0;
+      return;
+    }
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const cy = this.yPad - this.laneW * 0.8;
+    this.shocks = this.shocks.filter((s) => {
+      const age = now - s.t0;
+      const dur = s.big ? 0.95 : 0.75;
+      if (age > dur) return false;
+      const k = age / dur;
+      const e = 1 - Math.pow(1 - k, 3);
+      const r = this.W * (0.1 + (s.big ? 1.25 : 0.95) * e);
+      // clarão da pista no começo
+      if (k < 0.25) {
+        ctx.globalAlpha = (0.25 - k) * (s.big ? 1.4 : 0.9);
+        this.quad(ctx, this.uBottom, 1.02, -0.5, 2.5);
+        ctx.fillStyle = mixHex('#ffffff', s.color, 0.4);
+        ctx.fill();
+      }
+      for (const [w, a, c] of [[this.laneW * 0.22, 0.25, s.color], [this.laneW * 0.06, 0.85, '#ffffff']] as const) {
+        ctx.globalAlpha = a * (1 - k);
+        ctx.lineWidth = w * (1 - 0.6 * k);
+        ctx.strokeStyle = c;
+        ctx.beginPath();
+        ctx.ellipse(this.cx, cy, r, r * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      return true;
+    });
+    ctx.restore();
+  }
+
+  /** Feixe de luz atravessando a tela na linha do julgamento (PERFEITO+ com a sequência alta). */
+  private drawBeam(now: number): void {
+    const age = now - this.beamT0;
+    if (age > 0.4 || this.settings.reduceFlash) return;
+    const ctx = this.ctx;
+    const y = this.H * field.judgeTextY;
+    const a = (1 - age / 0.4) * (0.55 + 0.45 * this.tier);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createLinearGradient(0, 0, this.W, 0);
+    g.addColorStop(0, hexA(this.theme.glow, 0));
+    g.addColorStop(0.5, hexA('#ffffff', 0.9));
+    g.addColorStop(1, hexA(this.theme.glow, 0));
+    ctx.globalAlpha = a;
+    ctx.fillStyle = g;
+    const h = 2 + 3 * this.tier;
+    ctx.fillRect(0, y - h / 2, this.W, h);
+    ctx.globalAlpha = a * 0.35;
+    ctx.fillRect(0, y - h * 4, this.W, h * 8);
+    ctx.restore();
+  }
+
+  /** Nota longa sendo segurada: anel que se completa até 100% e os pontos acumulando em cima da tecla. */
+  private drawHoldMeters(t: number, s: GameSession): void {
+    const ctx = this.ctx;
+    for (let i = 0; i < s.chart.notes.length; i++) {
+      const st = s.states[i];
+      if (st.status !== 'holding') continue;
+      const n = s.chart.notes[i] as HoldNote;
+      const f = Math.max(0, Math.min(1, (t - n.t) / Math.max(0.01, n.end - n.t)));
+      const x = this.x(0, holdXAt(n, Math.min(t, n.end)));
+      const y = this.yPad;
+      const r = this.laneW * 0.3;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(3, this.laneW * 0.05);
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = f >= 0.97 ? '#ffffff' : this.theme.glow;
+      ctx.shadowColor = this.theme.glow;
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2);
+      ctx.stroke();
+      const pts = s.holdPoints.get(i) ?? 0;
+      if (pts > 0) {
+        // pontos acumulados numa pastilha escura (legível sobre a pista clara), crescendo enquanto segura
+        const txt = `+${Math.round(pts)}`;
+        const fs = Math.round(this.laneW * 0.19);
+        ctx.font = `800 ${fs}px ${font.family}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const tw = ctx.measureText(txt).width;
+        const py = y - r - this.laneW * 0.2;
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = 'rgba(8,10,14,0.78)';
+        ctx.beginPath();
+        ctx.roundRect(x - tw / 2 - fs * 0.45, py - fs * 0.72, tw + fs * 0.9, fs * 1.44, fs * 0.72);
+        ctx.fill();
+        ctx.strokeStyle = hexA(this.theme.glow, 0.8);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(txt, x, py + 1);
+      }
+      ctx.restore();
+    }
+  }
+
+  /** "LONGA PERFEITA +N" na pista e "5 LONGAS PERFEITAS" grande no meio da tela. */
+  private drawHoldPops(now: number): void {
+    if (!this.holdPops.length) return;
+    const ctx = this.ctx;
+    this.holdPops = this.holdPops.filter((p) => {
+      const age = now - p.t0;
+      const dur = p.big ? 1.6 : 0.9;
+      if (age > dur) return false;
+      const k = age / dur;
+      const pop = Math.min(1, age / 0.12);
+      const scale = (p.big ? 1 : 0.75) * (0.7 + 0.3 * pop) * (1 + (p.big ? 0.06 : 0.1) * Math.sin(Math.min(1, age / 0.25) * Math.PI));
+      const y = (p.big ? this.H * 0.44 : this.yPad - this.laneW * 1.05) - (p.big ? 0 : this.laneW * 0.5 * k);
+      ctx.save();
+      ctx.globalAlpha = k < 0.75 ? 1 : 1 - (k - 0.75) / 0.25;
+      // o texto nunca sai da tela (nota longa na pista da ponta)
+      ctx.translate(Math.max(this.W * 0.3, Math.min(this.W * 0.7, p.x)), y);
+      ctx.scale(scale, scale);
+      ctx.textAlign = 'center';
+      ctx.shadowColor = this.theme.glow;
+      ctx.shadowBlur = p.big ? 26 : 14;
+      ctx.font = `900 ${Math.round(this.laneW * (p.big ? 0.34 : 0.2))}px ${font.family}`;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = this.laneW * 0.05;
+      ctx.strokeStyle = 'rgba(6,8,12,0.75)';
+      ctx.strokeText(p.text, 0, 0);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(p.text, 0, 0);
+      ctx.fillStyle = p.big ? this.theme.glow : '#ffffff';
+      ctx.font = `800 ${Math.round(this.laneW * (p.big ? 0.22 : 0.17))}px ${font.family}`;
+      ctx.fillText(p.sub, 0, this.laneW * (p.big ? 0.34 : 0.22));
+      ctx.restore();
+      return true;
+    });
+  }
+
   private drawHeatFx(t: number, now: number, s: GameSession): void {
     const h = this.heat;
     if (h < 0.08 || this.settings.reduceFlash) return;
@@ -1441,8 +1638,9 @@ export class Playfield {
     const beat = this.beatPump;
     for (let k = 0; k < 22; k++) {
       const v = this.settings.reduceMotion ? 0.15 : sp[k];
-      const hh = 2 + v * v * R * 0.62;
-      ctx.fillStyle = hexA('#ffffff', 0.38 + 0.4 * v + 0.15 * beat);
+      // as barras viram "asas" que crescem a cada marco (referência: no ×5 ficam enormes dos dois lados)
+      const hh = 2 + v * v * R * (0.62 + 0.9 * this.tier);
+      ctx.fillStyle = hexA('#ffffff', 0.38 + 0.4 * v + 0.15 * beat + 0.15 * this.tier);
       const xl = cx - R - 10 - k * 6;
       const xr = cx + R + 10 + k * 6;
       if (xl > 0) ctx.fillRect(xl, cy - hh / 2, 2, hh);

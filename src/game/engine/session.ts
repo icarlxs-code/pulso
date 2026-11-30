@@ -12,6 +12,8 @@ import {
   classify,
   computeWindows,
   EARLY_GOOD_SCALE,
+  HOLD_COMBO_EVERY,
+  HOLD_FULL_BONUS,
   EARLY_MISS_MS,
 } from './rules';
 import type { DifficultyRules, MissPenalty, StreakMilestone, Windows } from './rules';
@@ -62,7 +64,9 @@ export type GameEvent =
     }
   | { type: 'stage'; index: number; final: boolean; t: number; bonus: number }
   | { type: 'holdStart'; note: HoldNote; t: number }
-  | { type: 'holdEnd'; note: HoldNote; ok: boolean; t: number }
+  | { type: 'holdEnd'; note: HoldNote; ok: boolean; t: number; full: boolean; held: number; points: number }
+  /** Várias notas longas completas seguidas (a cada HOLD_COMBO_EVERY). */
+  | { type: 'holdCombo'; count: number; t: number }
   | { type: 'emptyTap'; lane: Lane; t: number }
   | { type: 'complete'; t: number }
   /** Erro que encerra a partida. `note` = nota errada (null: toque fora de qualquer tecla). */
@@ -477,6 +481,10 @@ export class GameSession {
   }
 
   private strayDetail = '';
+  /** Notas longas completas seguidas. */
+  holdStreak = 0;
+  /** Pontos já somados por nota longa (batidas), para a tela mostrar o acumulado. */
+  readonly holdPoints = new Map<number, number>();
 
   /** Durante uma nota longa segurada por outro dedo: tecla na hora a até 1 pista do toque (não a segurada). */
   private holdRescue(id: number, laneX: number, t: number): number {
@@ -768,8 +776,11 @@ export class GameSession {
     } else if (deltaMs >= -w.perfectPlus) {
       j = 'perfectPlus';
     } else {
+      // soltou antes: a nota do fim é proporcional ao quanto segurou (95% = PERFEITO, 75% = ÓTIMO, menos = BOM)
+      const held = dur > 0 ? Math.max(0, Math.min(1, (t - note.t) / dur)) : 1;
       const c = classify(deltaMs, w);
-      j = c && c !== 'good' ? c : lenient ? 'good' : 'miss';
+      const byFrac: Judgment = held >= 0.95 ? 'perfect' : held >= 0.75 ? 'great' : 'good';
+      j = c && c !== 'good' ? c : lenient ? byFrac : 'miss';
     }
     this.finishHold(hi, t, j, deltaMs);
   }
@@ -789,7 +800,19 @@ export class GameSession {
       p.lane = this.laneOf(p.laneX);
     }
     this.judge(note, 'tail', j, j === 'miss' ? 0 : deltaMs, t);
-    this.events.push({ type: 'holdEnd', note, ok: j !== 'miss', t });
+    const dur = note.end - note.t;
+    const held = j === 'miss' ? 0 : dur > 0 ? Math.max(0, Math.min(1, (t - note.t) / dur)) : 1;
+    // segurou até o fim (ou terminou com a seta certa): bônus de longa completa
+    const full = j === 'perfectPlus' && (held >= 0.97 || !!note.endDir);
+    let pts = this.holdPoints.get(hi) ?? 0;
+    if (full) {
+      const bonus = HOLD_FULL_BONUS * this.tracker.multiplier;
+      this.raw += bonus;
+      pts += bonus;
+      this.holdStreak++;
+    } else this.holdStreak = 0;
+    this.events.push({ type: 'holdEnd', note, ok: j !== 'miss', t, full, held, points: pts });
+    if (full && this.holdStreak % HOLD_COMBO_EVERY === 0) this.events.push({ type: 'holdCombo', count: this.holdStreak, t });
   }
 
   // ------------------------------------------------------------------ pausa
@@ -879,6 +902,7 @@ export class GameSession {
         if (bound) {
           const pts = HOLD_TICK_POINTS * this.tracker.multiplier;
           this.raw += pts;
+          this.holdPoints.set(hi, (this.holdPoints.get(hi) ?? 0) + pts);
           this.events.push({ type: 'tick', note, t: st.ticks[st.ticksDone], points: pts });
         }
         st.ticksDone++;

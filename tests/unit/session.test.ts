@@ -347,10 +347,14 @@ describe('margem para soltar a nota longa', () => {
     const s = new GameSession(makeChart(notes), { failOnMiss: true });
     s.pointerDown(1, 1.0, 0);
     s.update(2.5);
-    s.pointerUp(1, 2.5, 0); // faltavam 0,5 s
+    s.pointerUp(1, 2.5, 0); // faltavam 0,5 s (segurou 75%)
     expect(s.failed).toBe(false);
-    const tail = s.drainEvents().find((e) => e.type === 'judge' && e.part === 'tail');
-    expect(tail && tail.type === 'judge' && tail.judgment).toBe('good');
+    const ev = s.drainEvents();
+    const tail = ev.find((e) => e.type === 'judge' && e.part === 'tail');
+    // nota do fim proporcional ao quanto segurou: 75% = ÓTIMO; sem o bônus de longa completa
+    expect(tail && tail.type === 'judge' && tail.judgment).toBe('great');
+    const end = ev.find((e) => e.type === 'holdEnd');
+    expect(end && end.type === 'holdEnd' && end.full).toBe(false);
   });
   it('segurar só um pouco já vale (sem a pontuação completa)', () => {
     const s = new GameSession(makeChart(notes), { failOnMiss: true });
@@ -389,4 +393,29 @@ describe('dois polegares', () => {
       }
     }
   }, 60_000);
+});
+
+describe('nota longa acumulativa', async () => {
+  const { GameSession } = await import('../../src/game/engine/session');
+  const { makeChart, at } = await import('./helpers');
+  const longas = Array.from({ length: 10 }, (_, i) => ({ b: i * 6, l: (i % 3) as 0 | 1 | 2, k: 'hold' as const, e: i * 6 + 4 }));
+  it('segurar até o fim vale mais que soltar na metade; 5 completas seguidas comemoram', () => {
+    const cheio = new GameSession(makeChart(longas, 'extreme'));
+    const meio = new GameSession(makeChart(longas, 'extreme'));
+    const combos: number[] = [];
+    longas.forEach((n, i) => {
+      cheio.pointerDown(i + 1, at(n.b), n.l);
+      cheio.update(at(n.e) + 0.01);
+      cheio.pointerUp(i + 1, at(n.e) + 0.02, n.l);
+      for (const e of cheio.drainEvents()) if (e.type === 'holdCombo') combos.push(e.count);
+      meio.pointerDown(i + 1, at(n.b), n.l);
+      meio.update(at(n.b + 2));
+      meio.pointerUp(i + 1, at(n.b + 2), n.l);
+    });
+    cheio.update(at(70));
+    meio.update(at(70));
+    expect(cheio.score).toBeGreaterThan(meio.score * 1.3);
+    expect(combos).toEqual([5, 10]);
+    expect(cheio.score).toBe(cheio.rules.displayMax); // partida perfeita continua sendo o máximo exato
+  });
 });
