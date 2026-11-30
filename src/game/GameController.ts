@@ -10,6 +10,7 @@ import type { AttemptStats, Chart, Difficulty, NoteKind } from './engine/types';
 import { InputController } from './input/InputController';
 import { RenderClock } from './clock';
 import { PostFX } from './render/glfx';
+import { SCENES, sceneFor } from './render/scenes';
 import { Playfield, stageName } from './render/Playfield';
 
 /** Níveis de qualidade, do mais bonito ao mais leve (o controle de desempenho desce só se precisar). */
@@ -140,6 +141,17 @@ export class GameController {
       });
     }
     this.renderer = new Playfield(canvas, setup.song.theme, !!fxCanvas);
+    // cenário da partida escolhido pela música (estilo ouvido e a própria música)
+    {
+      // desenvolvimento: localStorage 'pulso.cena' força um cenário (para conferir cada um)
+      let forced: string | null = null;
+      try {
+        forced = import.meta.env.DEV ? localStorage.getItem('pulso.cena') : null;
+      } catch {
+        forced = null;
+      }
+      this.renderer.setScene(forced && forced in SCENES ? SCENES[forced as keyof typeof SCENES] : sceneFor(setup.song as never));
+    }
     this.renderer.setSettings({
       reduceMotion: setup.settings.reduceMotion,
       reduceFlash: setup.settings.reduceFlash,

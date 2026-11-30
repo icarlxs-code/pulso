@@ -5,6 +5,7 @@ import { holdXAt } from '../engine/chart';
 import { ScrollMap } from '../engine/scroll';
 import { timeToBeat } from '../engine/timing';
 import { FireSystem, type FireGeometry } from './fire';
+import { SCENES, type Scene } from './scenes';
 import type { GameEvent, GameSession } from '../engine/session';
 import type { HoldNote, Judgment, Lane, SwipeDir } from '../engine/types';
 import { hexA, mixHex, SpriteBank, type ThemeColors } from './sprites';
@@ -117,6 +118,8 @@ export class Playfield {
   private stageFlashT0 = -1e9;
   /** Explosão de marco de sequência (×2…×5). */
   private burst: { t0: number; mult: number; color: string } | null = null;
+  /** Cenário da partida (fundo, espectro, disco, fogo, brilho), escolhido pela música. */
+  private scene: Scene = SCENES.brasa;
   /** Nível da sequência (0 = ×1 … 1 = ×5), suavizado: a tela inteira muda de estado a cada marco. */
   private tier = 0;
   /** Ondas de choque atravessando a pista (marcos e longas em sequência). */
@@ -152,6 +155,11 @@ export class Playfield {
 
   setSettings(s: Partial<RenderSettings>): void {
     this.settings = { ...this.settings, ...s };
+  }
+
+  setScene(scene: Scene): void {
+    this.scene = scene;
+    this.bgLayers = null;
   }
 
   setCover(img: HTMLImageElement | null): void {
@@ -481,7 +489,9 @@ export class Playfield {
     ctx.globalAlpha = fade;
     ctx.drawImage(this.trackLayer, 0, 0, this.W, this.H);
     // fogo de partículas (o mesmo com ou sem WebGL): só nas bordas da pista e embaixo dos blocos
-    this.fireSys.draw(ctx, this.fireGeom(), this.failT0 > 0 ? 0 : this.fire, dt, now, this.settings.reduceMotion);
+    this.fireSys.draw(ctx, this.fireGeom(), this.failT0 > 0 ? 0 : Math.min(1, this.fire * this.scene.fire), dt, now, this.settings.reduceMotion);
+    if (this.scene.sheen && !this.settings.reduceMotion) this.drawSheen(now);
+    if (this.scene.neonEdges) this.drawNeonEdges();
     if (session && mode === 'playing') this.drawTierTint();
     if (session && mode === 'playing') this.drawHeatFx(t, now, session);
     this.drawZoneFire(now);
@@ -509,6 +519,280 @@ export class Playfield {
     if (this.failT0 > 0) this.drawFail(now - this.failT0);
   }
 
+  /** Espectro ao lado do placar, no estilo do cenário (sempre o espectro real da música, no tempo do som). */
+  private drawSpectrum(cx: number, cy: number, R: number): void {
+    const ctx = this.ctx;
+    const sp = this.spectrum;
+    const beat = this.beatPump;
+    const grow = 0.62 + 0.9 * this.tier;
+    const val = (k: number) => (this.settings.reduceMotion ? 0.15 : sp[k]);
+    const n = sp.length;
+    ctx.save();
+    switch (this.scene.spectrum) {
+      case 'barras': {
+        for (let k = 0; k < n; k++) {
+          const v = val(k);
+          // as barras viram "asas" que crescem a cada marco (referência: no ×5 ficam enormes dos dois lados)
+          const hh = 2 + v * v * R * grow;
+          ctx.fillStyle = hexA('#ffffff', 0.38 + 0.4 * v + 0.15 * beat + 0.15 * this.tier);
+          const xl = cx - R - 10 - k * 6, xr = cx + R + 10 + k * 6;
+          if (xl > 0) ctx.fillRect(xl, cy - hh / 2, 2, hh);
+          if (xr < this.W) ctx.fillRect(xr, cy - hh / 2, 2, hh);
+        }
+        break;
+      }
+      case 'onda': {
+        // onda espelhada e macia, preenchida com vidro claro
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(cx + side * (R + 8), cy);
+          for (let k = 0; k < n; k++) ctx.lineTo(cx + side * (R + 10 + k * 7), cy - (2 + val(k) * R * 0.5 * grow));
+          ctx.lineTo(cx + side * (R + 10 + n * 7), cy);
+          for (let k = n - 1; k >= 0; k--) ctx.lineTo(cx + side * (R + 10 + k * 7), cy + (2 + val(k) * R * 0.5 * grow));
+          ctx.closePath();
+          ctx.fillStyle = hexA('#ffffff', 0.16 + 0.12 * this.tier + 0.1 * beat);
+          ctx.fill();
+          ctx.strokeStyle = hexA('#ffffff', 0.55);
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'blocos': {
+        // LED: blocos empilhados que acendem na cor da música, o do topo mais claro
+        const bh = 3.2;
+        for (let k = 0; k < n; k += 1) {
+          const v = val(k);
+          const steps = Math.round(v * v * 10 * (0.7 + 0.6 * this.tier));
+          for (const side of [-1, 1]) {
+            const x = cx + side * (R + 10 + k * 7) - 2.5;
+            if (x < 0 || x > this.W) continue;
+            for (let j = 0; j < steps; j++) {
+              ctx.fillStyle = j === steps - 1 ? '#ffffff' : hexA(this.theme.glow, 0.45 + 0.04 * j);
+              ctx.fillRect(x, cy - (j + 1) * (bh + 1.4) + steps * (bh + 1.4) * 0.5, 5, bh);
+            }
+          }
+        }
+        break;
+      }
+      case 'pontos': {
+        // colunas de pontos de luz
+        for (let k = 0; k < n; k++) {
+          const v = val(k);
+          const dots = 1 + Math.round(v * 6 * grow);
+          for (const side of [-1, 1]) {
+            const x = cx + side * (R + 12 + k * 7);
+            if (x < 0 || x > this.W) continue;
+            for (let j = -dots; j <= dots; j++) {
+              ctx.fillStyle = hexA('#ffffff', (0.85 - Math.abs(j) / (dots + 1) * 0.6) * (0.5 + 0.5 * v));
+              ctx.beginPath();
+              ctx.arc(x, cy + j * 4.2, 1.4, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+        break;
+      }
+      case 'anel': {
+        // espectro em volta do disco: raios saindo do aro (graves embaixo, agudos em cima, espelhado)
+        ctx.lineCap = 'round';
+        const m = 64;
+        for (let i = 0; i < m; i++) {
+          const k = Math.min(n - 1, Math.floor((Math.abs((i / m) * 2 - 1)) * n));
+          const v = val(n - 1 - k);
+          const a = (i / m) * Math.PI * 2 + Math.PI / 2;
+          const r0 = R * 1.08, r1 = r0 + 3 + v * v * R * 0.55 * grow;
+          ctx.strokeStyle = hexA(v > 0.6 ? '#ffffff' : this.theme.glow, 0.55 + 0.4 * v);
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+          ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+          ctx.stroke();
+        }
+        break;
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Chamas em volta do disco do placar (cenários Brasa e Eclipse), mais altas com a sequência. */
+  private drawDiscFire(cx: number, cy: number, R: number, now: number): void {
+    const ctx = this.ctx;
+    const f = this.fire;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const m = 40;
+    for (let i = 0; i < m; i++) {
+      const a = (i / m) * Math.PI * 2;
+      const fl = 0.55 + 0.45 * Math.sin(now * (7 + (i % 5)) + i * 2.3) * Math.sin(now * 3.1 + i);
+      // chamas mais altas em cima (o fogo sobe)
+      const up = 0.6 + 0.4 * Math.max(0, -Math.sin(a));
+      const len = R * (0.18 + 0.55 * f * fl * up) * (1 + 0.25 * this.beatPump);
+      const r0 = R * 1.02;
+      const x0 = cx + Math.cos(a) * r0, y0 = cy + Math.sin(a) * r0;
+      const x1 = cx + Math.cos(a) * (r0 + len), y1 = cy + Math.sin(a) * (r0 + len) - len * 0.35;
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, hexA(mixHex(this.theme.glow, '#ffffff', 0.6), 0.75 * f));
+      g.addColorStop(0.5, hexA(this.theme.glow, 0.45 * f));
+      g.addColorStop(1, hexA(this.theme.glow, 0));
+      ctx.strokeStyle = g;
+      ctx.lineWidth = R * 0.11;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(x0 + (x1 - x0) * 0.5 + Math.sin(now * 9 + i) * R * 0.05, y0 + (y1 - y0) * 0.5, x1, y1);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** Reflexo de vidro: uma faixa de luz atravessando a pista devagar (cenários Cristal e Aurora). */
+  private drawSheen(now: number): void {
+    const ctx = this.ctx;
+    const ph = (now % 4.5) / 4.5;
+    const x = -this.W * 0.4 + ph * this.W * 1.8;
+    ctx.save();
+    this.quad(ctx, this.uBottom, 1.02, -0.5, 2.5);
+    ctx.clip();
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createLinearGradient(x - this.W * 0.18, 0, x + this.W * 0.18, this.H * 0.25);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.5, `rgba(255,255,255,${0.07 + 0.08 * this.tier})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, this.W, this.H);
+    ctx.restore();
+  }
+
+  /** Bordas da pista em neon, pulsando na batida (cenários Neon e Eclipse). */
+  private drawNeonEdges(): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    // brilho em camadas (traço largo e fraco + médio + fino e forte): parece neon e não usa desfoque (barato)
+    for (const lx of [-0.5, 2.5]) {
+      ctx.beginPath();
+      ctx.moveTo(this.x(this.uBottom, lx), this.y(this.uBottom));
+      ctx.lineTo(this.x(1.02, lx), this.y(1.02));
+      for (const [w, a] of [[14, 0.08], [6, 0.22], [2, 0.9]] as const) {
+        ctx.lineWidth = w;
+        ctx.strokeStyle = hexA(this.theme.glow, a * (0.45 + 0.35 * this.beatPump + 0.2 * this.tier));
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Fundos dos outros cenários (desenhados por cima do degradê da música, em cache como o original). */
+  private paintSceneBg(ctx: CanvasRenderingContext2D, lit: number): void {
+    const W = this.W, H = this.H, cx = this.cx, cy = H * field.scoreCenterY;
+    const R = this.fieldW * field.scoreRadiusW;
+    let seed = 7;
+    const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    ctx.save();
+    // base própria de cada cenário (a cor da música continua, mas o clima muda)
+    const base: Record<string, [string, number]> = {
+      luz: ['#f4f7fb', 0.32], grade: ['#04050a', 0.72], aurora: ['#05060c', 0.5], estrelas: ['#020306', 0.8],
+    };
+    const b = base[this.scene.bg];
+    if (b) {
+      ctx.fillStyle = hexA(b[0], b[1] * (1 - lit * 0.25));
+      ctx.fillRect(0, 0, W, H);
+    }
+    switch (this.scene.bg) {
+      case 'luz': {
+        // Cristal: feixes largos de luz entrando em diagonal, como luz atravessando vidro
+        ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 5; k++) {
+          const x0 = W * (-0.2 + k * 0.32);
+          const g = ctx.createLinearGradient(x0, 0, x0 + W * 0.5, H);
+          g.addColorStop(0, hexA('#ffffff', 0.16 + lit * 0.1));
+          g.addColorStop(1, hexA(this.theme.glow, 0));
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(x0, 0);
+          ctx.lineTo(x0 + W * 0.16, 0);
+          ctx.lineTo(x0 + W * 0.7, H);
+          ctx.lineTo(x0 + W * 0.42, H);
+          ctx.closePath();
+          ctx.fill();
+        }
+        for (let k = 1; k <= 3; k++) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, R * (1 + k * 0.9), 0, Math.PI * 2);
+          ctx.strokeStyle = hexA('#ffffff', 0.06 + lit * 0.05);
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'grade': {
+        // Neon: grade em perspectiva dos dois lados, linhas na cor da música
+        const yH = this.yH;
+        ctx.strokeStyle = hexA(mixHex(this.theme.glow, '#ffffff', 0.25), 0.45 + lit * 0.35);
+        ctx.shadowColor = this.theme.glow;
+        ctx.shadowBlur = 6 + lit * 10;
+        ctx.lineWidth = 1.2;
+        for (let k = 1; k <= 14; k++) {
+          const y = yH + (H - yH) * Math.pow(k / 14, 2.2);
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(W, y);
+          ctx.stroke();
+        }
+        for (let k = -9; k <= 9; k++) {
+          ctx.beginPath();
+          ctx.moveTo(cx + k * W * 0.02, yH);
+          ctx.lineTo(cx + k * W * 0.4, H);
+          ctx.stroke();
+        }
+        // horizonte aceso
+        const hz = ctx.createLinearGradient(0, yH - H * 0.06, 0, yH + H * 0.06);
+        hz.addColorStop(0, hexA(this.theme.glow, 0));
+        hz.addColorStop(0.5, hexA(this.theme.glow, 0.25 + lit * 0.3));
+        hz.addColorStop(1, hexA(this.theme.glow, 0));
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = hz;
+        ctx.fillRect(0, yH - H * 0.06, W, H * 0.12);
+        break;
+      }
+      case 'aurora': {
+        // Aurora: manchas grandes e macias nas cores da música
+        ctx.globalCompositeOperation = 'lighter';
+        const cores = [this.theme.glow, this.theme.accent, this.theme.hit, this.theme.glow];
+        for (let k = 0; k < 6; k++) {
+          const x = W * rnd(), y = H * (0.05 + rnd() * 0.75), r = W * (0.35 + rnd() * 0.5);
+          const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, hexA(cores[k % cores.length], 0.34 + lit * 0.2));
+          g.addColorStop(1, hexA(cores[k % cores.length], 0));
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, W, H);
+        }
+        break;
+      }
+      case 'estrelas': {
+        // Eclipse: céu escuro com estrelas e uma coroa de luz atrás do placar
+        for (let k = 0; k < 140; k++) {
+          const a = 0.2 + rnd() * 0.6;
+          ctx.fillStyle = `rgba(255,255,255,${a})`;
+          const r = rnd() < 0.1 ? 1.6 : 0.9;
+          ctx.beginPath();
+          ctx.arc(W * rnd(), H * rnd(), r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalCompositeOperation = 'lighter';
+        const g = ctx.createRadialGradient(cx, cy, R * 0.95, cx, cy, R * 3.2);
+        g.addColorStop(0, hexA(mixHex(this.theme.glow, '#ffffff', 0.5), 0.5 + lit * 0.3));
+        g.addColorStop(0.18, hexA(this.theme.glow, 0.22 + lit * 0.2));
+        g.addColorStop(1, hexA(this.theme.glow, 0));
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+        break;
+      }
+    }
+    ctx.restore();
+  }
+
   /** Fundo em duas versões (apagado e aceso, com raios) pré-renderizadas: o quadro só faz dois drawImage. */
   private buildBg(lit: number, rays: boolean): HTMLCanvasElement {
     const c = document.createElement('canvas');
@@ -522,6 +806,11 @@ export class Playfield {
     g.addColorStop(1, mixHex(this.theme.bg, this.theme.bg2, 0.35 + lit * 0.4));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, this.W, this.H);
+    const sc = this.scene.bg;
+    if (sc !== 'aneis') {
+      this.paintSceneBg(ctx, lit);
+      return c;
+    }
     // anéis concêntricos saindo do placar
     {
       const cy = this.H * field.scoreCenterY;
@@ -1545,18 +1834,9 @@ export class Playfield {
     const R = this.fieldW * field.scoreRadiusW;
     // visualizador lateral: espectro de verdade da música (graves junto do disco, agudos para fora), cada
     // barra sobe no instante em que o som sai; na batida as barras acendem um pouco mais
-    const sp = this.spectrum;
-    const beat = this.beatPump;
-    for (let k = 0; k < 22; k++) {
-      const v = this.settings.reduceMotion ? 0.15 : sp[k];
-      // as barras viram "asas" que crescem a cada marco (referência: no ×5 ficam enormes dos dois lados)
-      const hh = 2 + v * v * R * (0.62 + 0.9 * this.tier);
-      ctx.fillStyle = hexA('#ffffff', 0.38 + 0.4 * v + 0.15 * beat + 0.15 * this.tier);
-      const xl = cx - R - 10 - k * 6;
-      const xr = cx + R + 10 + k * 6;
-      if (xl > 0) ctx.fillRect(xl, cy - hh / 2, 2, hh);
-      if (xr < this.W) ctx.fillRect(xr, cy - hh / 2, 2, hh);
-    }
+    this.drawSpectrum(cx, cy, R);
+    // cenários com fogo no disco: chamas em volta do placar quando a sequência está alta
+    if (this.scene.discFire && this.fire > 0.12 && !this.settings.reduceMotion) this.drawDiscFire(cx, cy, R, now);
     // aro: o disco "bate" com a música (cresce um pouco e solta uma onda de luz na batida)
     const bp = this.settings.reduceMotion ? 0 : this.beatPump;
     if (bp > 0.05) {
