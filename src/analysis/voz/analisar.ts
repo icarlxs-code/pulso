@@ -6,7 +6,7 @@ import { VOZ_HOP, VOZ_NFFT, VOZ_SR, type VozEspectro } from './separar';
 
 export const VOZ_PARAMS = {
   /** Duração mínima de uma nota sustentada (s). */
-  minimo: 0.55,
+  minimo: 0.45,
   /** Salto de altura que separa duas notas (semitons). */
   salto: 1.3,
   /** Energia mínima da voz (fração do pico de 95%). */

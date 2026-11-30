@@ -275,9 +275,40 @@ def voz(y: np.ndarray, y44: np.ndarray, clar: np.ndarray) -> tuple[list, list, d
             if e.get('altura') is not None and e['altura'] >= agudo and e['duracao'] >= 0.35 and e['estabilidade'] >= 0.4:
                 e['sustentada'] = True
                 e['falsete'] = True
+    # notas sustentadas medidas direto na altura (pYIN): voz afinada contínua (lacunas de até ~0,1 s) na mesma
+    # nota (até 1,5 semitom, vibrato incluído), a partir de 0,42 s — o mínimo de nota longa no Extremo. Medido na
+    # seresta do jogador: pega as vogais esticadas que o critério de timbre perdia.
+    rms_p = librosa.feature.rms(y=y, frame_length=2048, hop_length=HOP_P)[0]
+    nP = min(len(rms_p), len(tp))
+    refp = np.percentile(rms_p[:nP][rms_p[:nP] > 0], 95) + 1e-9 if (rms_p[:nP] > 0).any() else 1.0
+    onp = (prob[:nP] > 0.3) & (rms_p[:nP] > 0.1 * refp) & ~np.isnan(midi[:nP])
+    extra = []
+    i = 0
+    while i < nP:
+        if not onp[i]:
+            i += 1
+            continue
+        j, k, g, buf = i, i + 1, 0, [midi[i]]
+        while k < nP and g <= 4:
+            if onp[k]:
+                if abs(midi[k] - np.median(buf[-10:])) > 1.5:
+                    break
+                j, g = k, 0
+                buf.append(midi[k])
+            else:
+                g += 1
+            k += 1
+        if tp[j] - tp[i] >= 0.42:
+            q = max(1, len(buf) // 3)
+            extra.append((float(tp[i]), float(tp[j]) + 0.05, float(np.median(buf[:q])), float(np.median(buf[-q:]))))
+        i = j + 1
+    vl = vogais_longas(y, tp, midi, prob)
+    for x in extra:
+        if not any(x[0] < b and x[1] > a for a, b, _, _ in vl):
+            vl.append(x)
     # vogal esticada ("aaaaaa") = UMA nota longa do começo ao fim: a sílaba que a abre vai até o fim da vogal
     # e os pedaços que o detector de sílabas criou dentro dela (vibrato, ondas de volume) saem
-    for v0, v1, a0, a1 in vogais_longas(y, tp, midi, prob):
+    for v0, v1, a0, a1 in sorted(vl):
         dono = None
         for e in ev:
             if v0 - 0.3 <= e['t'] <= v0 + 0.12 and (dono is None or abs(e['t'] - v0) < abs(dono['t'] - v0)):

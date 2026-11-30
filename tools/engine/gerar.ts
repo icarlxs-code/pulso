@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { analyze } from '../../src/analysis/analyzer';
 import { DENSIDADE, generateChart, VOZ } from '../../src/analysis/generate';
 import { mergeMotor, type MotorAnalise } from '../../src/analysis/motor';
+import { PERFIL } from '../../src/analysis/generate';
 import { PESOS } from '../../src/analysis/pesos';
 
 const [audio, motorPath, out, songId] = process.argv.slice(2);
@@ -29,6 +30,11 @@ const motor: MotorAnalise = motorPath === 'nenhum'
   ? { versao: '0', separador: 'nenhum', eventos: [], viradas: [], pausasVoz: [], sequencias: [], energia: {} }
   : (JSON.parse(readFileSync(motorPath, 'utf8')) as MotorAnalise);
 const a = motorPath === 'nenhum' ? mix : mergeMotor(mix, motor);
+if (process.env.PERFIL) PERFIL.modo = process.env.PERFIL as typeof PERFIL.modo;
+if (process.env.EXTRA) PERFIL.extra = process.env.EXTRA as typeof PERFIL.extra;
+if (process.env.DUPLA) PERFIL.dupla = true;
+(globalThis as { __GROOVE_DEBUG__?: boolean }).__GROOVE_DEBUG__ = !!process.env.GROOVE_DEBUG;
+if (process.env.VOZGAP) PERFIL.vozGap = Number(process.env.VOZGAP);
 const charts = {
   normal: generateChart(a, 'normal', songId ?? 'musica'),
   hard: generateChart(a, 'hard', songId ?? 'musica'),

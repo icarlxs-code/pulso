@@ -118,7 +118,9 @@ export function mergeMotor(mix: Analysis, m: MotorAnalise, opts: { stemOnly?: bo
     let best = -1;
     for (let j = j0; j < stem.length && stem[j].t <= o.t + 0.025; j++) {
       // vogal esticada vence (a bateria no mesmo instante não pode apagar a nota longa da voz)
-      const v = stem[j].longVowel ? 1 : 0, vb = best >= 0 && stem[best].longVowel ? 1 : 0;
+      // vogal esticada vence; depois o bumbo vence o baixo no mesmo instante (o bumbo é o que se sente)
+      const pri = (x: Onset) => (x.longVowel ? 2 : x.kind === 'kick' && x.strength >= 0.2 ? 1 : 0);
+      const v = pri(stem[j]), vb = best >= 0 ? pri(stem[best]) : -1;
       if (best < 0 || v > vb || (v === vb && stem[j].strength > stem[best].strength)) best = j;
     }
     if (best < 0) {
@@ -150,7 +152,9 @@ export function mergeMotor(mix: Analysis, m: MotorAnalise, opts: { stemOnly?: bo
     // sílabas da voz entram mesmo sem ataque na mistura (o cantor dá o ritmo por cima da banda; medido nos
     // vídeos de referência: teclas que seguem só a voz); dos outros instrumentos só com stemOnly
     const vocal = s.kind === 'vocal' && (s.confidence ?? 0) >= 0.45;
-    if (vocal || stemOnly) onsets.push({ ...s, strength: s.strength * (vocal ? 1 : 0.85) });
+    // bumbo forte da bateria separada entra mesmo sem ataque claro na mistura (o baixo e a voz o encobrem)
+    const kick = s.kind === 'kick' && s.strength >= 0.25;
+    if (vocal || kick || stemOnly) onsets.push({ ...s, strength: s.strength * (vocal || kick ? 1 : 0.85) });
   });
   // sílabas na grade (colcheia/semicolcheia); duas sílabas no mesmo ponto: fica a mais forte
   if (mix.beats.length >= 4) {

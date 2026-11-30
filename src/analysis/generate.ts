@@ -128,6 +128,14 @@ function hash01(t: number, salt: number): number {
 const GRID_W: Record<number, number> = { 1: 0.5, 2: 0.32, 4: 0.12, 3: 0.12, 8: 0, 0: -0.3 };
 /** A voz conduz: fração mínima da força do compasso vinda da voz e bônus das sílabas (ajustável nos testes). */
 export const VOZ = { share: 0.2, bonus: 0.8 };
+/** Groove claro: fração mínima da força do bumbo nas posições do padrão. */
+/** instMax: acima disso (ataques fortes de instrumento por segundo) a música é cheia e o motor completo conduz. */
+export const GROOVE = { massa: 0.55, inst: 0.6, instMax: 3.0 };
+/**
+ * Perfil da música (o que conduz as teclas). 'padrao': o motor decide; 'bumbo': cada bumbo forte vira tecla
+ * (seresta, arrocha, piseiro, funk); 'voz': as sílabas do cantor conduzem (o bumbo entra nos espaços).
+ */
+export const PERFIL: { modo: 'padrao' | 'bumbo' | 'voz' | 'groove'; extra?: 'nada' | 'voz'; dupla?: boolean; vozGap?: number } = { modo: 'padrao' };
 
 /** Fator de duplas por estilo (o estilo vem do modelo do servidor; sem estilo, 1). Medido nas referências. */
 export const PAR_ESTILO: Record<string, number> = {
@@ -328,7 +336,9 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
       const f = features(o, ctx);
       let score = 0;
       for (let k = 0; k < f.length; k++) score += f[k] * (learned[k] ?? 0);
-      if (voiceLeads) score += VOZ.bonus * (0.5 + 0.5 * (o.confidence ?? 0.5));
+      if (voiceLeads) score += VOZ.bonus * (0.5 + 0.5 * (o.confidence ?? 0.5)) * (PERFIL.modo === 'voz' ? 2.2 : 1);
+      if (PERFIL.modo === 'voz' && o.kind === 'vocal' && !voiceLeads) score += 0.6;
+      if (PERFIL.modo === 'bumbo' && o.kind === 'kick') score += 1.2;
       if (!inDivs) score -= 1.5;
       const bar = barOf(o.t);
       if (!byBar.has(bar)) byBar.set(bar, []);
@@ -389,6 +399,80 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     insertSorted(o.t);
     if (d === 'normal') blocked.push([o.t, o.end + 0.35]);
   }
+  // perfil 'bumbo': cada bumbo forte vira tecla (no Normal só os da batida), antes de qualquer outra escolha
+  if (PERFIL.modo === 'bumbo' || PERFIL.modo === 'voz') {
+    for (const o of a.onsets) {
+      const want = PERFIL.modo === 'bumbo' ? o.kind === 'kick' && o.strength >= 0.2 : o.kind === 'vocal' && (o.confidence ?? 0) >= 0.6 && o.strength >= 0.3;
+      if (!want || o.t < start || o.t > end - 0.4) continue;
+      if (d === 'normal' && (o.grid ?? 0) !== 1) continue;
+      if (stageTimes.some((s) => o.t > s - clear && o.t < s + 0.18)) continue;
+      const lvl0 = P.levels[Math.min(P.levels.length - 1, stageOf(o.t))];
+      if (!gapOk(o.t, lvl0.minGap) || blocked.some(([x, y]) => o.t > x && o.t < y)) continue;
+      chosen.push(o);
+      insertSorted(o.t);
+    }
+  }
+  // perfil 'groove': o padrão rítmico da música (onde o bumbo cai em cada compasso, achado sobrepondo todos os
+  // compassos) vira a base das teclas, sempre na grade exata das batidas. Ex.: seresta "tun tun TÁ".
+  const grooveAccent = new Set<Onset>();
+  // padrão do bumbo: soma da força dos bumbos em cada uma das 16 posições do compasso (todos os compassos
+  // sobrepostos). Música com groove claro (o bumbo cai quase sempre nas mesmas posições) usa esse padrão
+  // como base das teclas; sem padrão claro (bumbo duplo, sem bateria) fica o jeito antigo.
+  const prof = new Float64Array(16);
+  for (const o of a.onsets) {
+    // só o bumbo (o baixo, que também é grave, toca em todo lugar e esconderia o padrão)
+    if (o.kind !== 'kick' || beats.length <= 16) continue;
+    const q = Math.round(beatIdx(o.t) * 4);
+    prof[((q % 16) + 16) % 16] += o.strength;
+  }
+  const profMax = Math.max(...prof);
+  const profSum = prof.reduce((x, y) => x + y, 0);
+  const grooveAt = [...prof.keys()].filter((q) => prof[q] >= profMax * 0.6);
+  const grooveMass = grooveAt.reduce((x, q) => x + prof[q], 0) / Math.max(1e-9, profSum);
+  const kickCount = a.onsets.filter((o) => o.kind === 'kick').length;
+  const grooveClear = beats.length > 16 && kickCount >= 24 && grooveAt.length <= 6 && grooveMass >= GROOVE.massa;
+  // densidade de ataques fortes de instrumento (não voz) por segundo tocado: música cheia (riff, sintetizador)
+  const instRate = a.onsets.filter((o) => o.kind !== 'vocal' && o.strength >= 0.5 && o.t >= start && o.t <= end).length / Math.max(1, end - start);
+  // padrão seresta (versão F, escolhida pelo jogador): groove claro e música pouco cheia (a voz e o bumbo conduzem)
+  const vozCount = a.onsets.filter((o) => o.kind === 'vocal').length;
+  const useGroove = PERFIL.modo === 'groove' || (PERFIL.modo === 'padrao' && grooveClear && instRate <= GROOVE.instMax && vozCount >= 30);
+  // por dificuldade (padrão escolhido pelo jogador: versão F da seresta): Normal só o ritmo, Difícil ritmo +
+  // voz espaçada, Extremo ritmo + voz + acento do compasso em dupla
+  const gVoz = PERFIL.modo === 'groove' ? PERFIL.extra === 'voz' : d !== 'normal';
+  const gGap = PERFIL.modo === 'groove' ? (PERFIL.vozGap ?? 0.33) : d === 'extreme' ? 0.22 : 0.33;
+  const gDupla = PERFIL.modo === 'groove' ? !!PERFIL.dupla : d === 'extreme';
+  if ((globalThis as { __GROOVE_DEBUG__?: boolean }).__GROOVE_DEBUG__ && d === 'extreme') console.error('GROOVE', songId, JSON.stringify({ clear: grooveClear, mass: +grooveMass.toFixed(2), at: grooveAt, kicks: kickCount, inst: +instRate.toFixed(2) }));
+  if (useGroove && beats.length > 16) {
+    const pos = grooveAt;
+    const top = [...prof.keys()].reduce((x, y) => (prof[y] > prof[x] ? y : x), 0);
+    const tOf = (bi: number) => {
+      const i = Math.floor(bi);
+      if (i < 0 || i + 1 >= beats.length) return -1;
+      return beats[i] + (beats[i + 1] - beats[i]) * (bi - i);
+    };
+    const drumT = a.onsets.filter((o) => o.kind === 'kick' || o.kind === 'snare' || o.band === 'low').map((o) => o.t).sort((x, y) => x - y);
+    const near = (t: number, w: number) => {
+      let lo = 0, hi = drumT.length;
+      while (lo < hi) {
+        const m = (lo + hi) >> 1;
+        if (drumT[m] < t - w) lo = m + 1;
+        else hi = m;
+      }
+      return lo < drumT.length && drumT[lo] <= t + w;
+    };
+    for (let b16 = 0; b16 < beats.length * 4; b16++) {
+      if (!pos.includes(b16 % 16)) continue;
+      const t = tOf(b16 / 4);
+      if (t < start || t > end - 0.4) continue;
+      if (!near(t, 0.09)) continue; // a bateria está tocando ali (intro e paradas ficam sem)
+      if (stageTimes.some((x) => t > x - clear && t < x + 0.18)) continue;
+      if (!gapOk(t, P.levels[0].minGap) || blocked.some(([x, y]) => t > x && t < y)) continue;
+      const o: Onset = { t, strength: 0.9, band: 'low', bands: 1, centroid: 0.05, sustain: 0, kind: 'kick', confidence: 0.95, grid: 1 };
+      if (b16 % 16 === top) grooveAccent.add(o);
+      chosen.push(o);
+      insertSorted(t);
+    }
+  }
   let carry = 0;
   const bars = [...byBar.keys()].sort((p, q) => p - q);
   for (const bar of bars) {
@@ -409,6 +493,15 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     const want = Math.floor(quota);
     let got = 0;
     for (const c of list) {
+      // groove: além da base rítmica, só a voz (sílabas fortes) entra, se pedido
+      if (useGroove) {
+        const vozOk = gVoz && c.o.kind === 'vocal' && c.o.strength >= 0.45 && (c.o.confidence ?? 0) >= 0.6;
+        // Extremo: ataques fortes dos instrumentos também entram, mas só na batida ou na colcheia (nada de
+        // semicolcheia solta: com o groove de base, isso deixava a partida "acelerada")
+        const instOk = d === 'extreme' && c.o.kind !== 'vocal' && c.o.strength >= GROOVE.inst && (c.o.grid === 1 || c.o.grid === 2);
+        if (!vozOk && !instOk) continue;
+        if (!gapOk(c.o.t, vozOk ? gGap : Math.max(gGap, 0.2))) continue;
+      }
       if (got >= want) break;
       const quiet = energyAt(c.o.t) / eRef < 0.35;
       const gap = lvl.minGap * (quiet ? 1.5 : 1);
@@ -580,7 +673,7 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
       const pos = beatInBar(t);
       const phraseStart = o.grid === 1 && pos === 0 && ((barOf(t) % 4) + 4) % 4 === 0;
       const phraseEnd = next - t > 0.7;
-      const accent = o.kind === 'cymbal' || phraseStart || o.strength > 0.82 || phraseEnd;
+      const accent = o.kind === 'cymbal' || phraseStart || o.strength > 0.82 || phraseEnd || grooveAccent.has(o);
       if (hash01(t, 4) < lvl.swipe * (accent ? 2.5 : 0.6)) {
         n.k = 'swipe';
         const nxt = chosen[i + 1];
@@ -613,7 +706,8 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     // eletrônica ~25%, piano/hip-hop/voz 3–15%) e a energia decide onde (refrão forte, não a introdução)
     const loud = Math.min(1.3, Math.max(0.3, (energyAt(t) / eRef - 0.55) / 0.4));
     const pairP = lvl.double * 2.5 * (PAR_ESTILO[a.style ?? ''] ?? 1) * loud;
-    if (lvl.double > 0 && n.k !== 'hold' && o.strength > 0.5 && heavy && hash01(t, 6) < pairP) {
+    const forcePair = gDupla && grooveAccent.has(o);
+    if ((lvl.double > 0 || forcePair) && n.k !== 'hold' && o.strength > 0.5 && (heavy || forcePair) && (forcePair || hash01(t, 6) < pairP)) {
       const other = (1 - thumb) as 0 | 1;
       const near = hash01(t, 7) < 0.7;
       const lanes2 = lane === 1 ? [other === 0 ? 0 : 2] : lane === 0 ? (near ? [1, 2] : [2, 1]) : near ? [1, 0] : [0, 1];

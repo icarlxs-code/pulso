@@ -71,7 +71,8 @@ describe('toques aleatórios', () => {
         s.states.forEach((x, i) => {
           if (before[i] === 'pending' && (x.status === 'hit' || x.status === 'holding')) {
             const n = chart.notes[i];
-            if (n.lane !== lane || Math.abs(n.t - t) > 0.15) hitsFar.push(`${n.kind}@${n.t.toFixed(2)}/p${n.lane} por toque ${t.toFixed(2)}/p${lane}`);
+            // janela do Extremo: BOM até 170 ms atrasado e 1,4× isso adiantado (tecla ainda em cima do bloco)
+            if (n.lane !== lane || n.t - t > 0.17 * 1.4 + 0.005 || t - n.t > 0.175) hitsFar.push(`${n.kind}@${n.t.toFixed(2)}/p${n.lane} por toque ${t.toFixed(2)}/p${lane}`);
           }
         });
       }

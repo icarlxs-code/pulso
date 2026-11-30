@@ -4,4 +4,4 @@ Separa a música em faixas (voz, bateria, baixo, outros), analisa cada uma e gra
 gerador de charts do jogo (src/analysis/generate.ts) transforma em charts. Ver tools/engine/README.md.
 """
 
-VERSAO = '1.6.0'
+VERSAO = '1.7.0'
