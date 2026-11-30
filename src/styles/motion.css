@@ -121,15 +121,16 @@
 @keyframes hq-ghost-fwd {
   to {
     opacity: 0;
-    transform: scale(0.92);
-    filter: blur(2px);
+    transform: scale(0.94);
+    filter: blur(6px);
   }
 }
 
 @keyframes hq-ghost-back {
   to {
     opacity: 0;
-    transform: translateY(60px);
+    transform: translateY(48px) scale(0.98);
+    filter: blur(6px);
   }
 }
 

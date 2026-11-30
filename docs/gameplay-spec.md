@@ -8,11 +8,12 @@ Valores **efetivamente usados no código** (`src/game/engine/rules.ts`). Origem 
 - 3 pistas em perspectiva; a câmera tem razão distância/janela de 3,4 [V].
 - Velocidade relativa ao BPM: a pista mostra N batidas [APK: padrão 2,0].
   Normal 2,8 · Difícil 2,4 · Extremo 2,0 batidas visíveis [D], limitadas a 1,2–1,6 s · 1,0–1,35 s · 0,85–1,1 s
-  (música lenta não deixa as teclas preguiçosas). O jogador ajusta de 0,7× a 1,6× (só visual).
+  (música lenta não deixa as teclas preguiçosas). Velocidade única, igual para todos (sem ajuste do jogador).
 - **A cada fase as teclas aceleram** e nunca voltam: ×1,00 → ×1,09 → ×1,18 → ×1,27 → ×1,32, com troca suave de
   0,6 s na nota de fase [V: medido em 6 partidas, `reference-analysis/video-analysis-4.md`]. O desenho usa a posição
   acumulada, então nenhuma tecla pula; o julgamento é por tempo e não muda (`src/game/engine/scroll.ts`).
-- Zona de acerto em 71,7% da altura; texto de julgamento em 31% [V].
+- Zona de acerto (blocos de toque) em 75,2% da altura e pista com 92% da largura na zona [D, pedido do jogador:
+  blocos um pouco maiores e mais embaixo; antes 71,7% e 88% [V]]; texto de julgamento em 31% [V].
 
 ## Tipos de nota
 
@@ -25,12 +26,18 @@ Valores **efetivamente usados no código** (`src/game/engine/rules.ts`). Origem 
 | Hold com swipe final | segurar e deslizar no fim | idem; **só segurar e soltar sem deslizar = ERROU** [D] |
 | Nota de fase | tocar; avança a fase (INTRO → FASE 2 → 3 → 4 → FINAL → MÚSICA COMPLETA) [V] | 1 + bônus |
 
-Qual nota um toque acerta [D, a partir de `SingleTouchCouldClaimAdjacentInteraction` do APK]:
-1. a nota da pista do dedo vem primeiro; a da pista vizinha só quando a pista do dedo não tem nota agora, com tempo
-   justo (dentro do PERFEITO) e a até 1 pista do dedo (1,5 quando a parceira de uma tecla dupla na pista do dedo
-   acabou de ser tocada pelo outro polegar). Assim um toque solto não "rouba" a tecla do outro dedo;
+Qual nota um toque acerta [D, regras estritas pedidas pelo jogador em 30/11]:
+1. **só a tecla da pista do dedo** (até 0,6 pista do centro dela; com o dedo logo depois da divisa, a pista mais
+   perto vem primeiro). Nunca a da pista vizinha. Tecla dupla com os dois polegares perto da divisa é resolvida
+   pelos dois dedos juntos;
 2. na mesma pista vale a nota mais cedo; só passa para a seguinte se a mais cedo já estiver fora do ÓTIMO;
-3. toque sem nota por perto só acende a pista: **não é erro** (polegar encostando sem querer não encerra a partida).
+3. **toque sem tecla por perto é erro** (encerra a partida): quem toca sem parar nas pistas perde;
+4. **cedo demais** (antes do BOM, até 200 ms antes) gasta a tecla como erro; **tarde demais** a tecla já errou;
+5. uma tecla é consumida uma vez; dois dedos na mesma tecla: um acerta, o outro é toque fora da tecla;
+6. **nada acerta sozinho**: deslizar o dedo por cima das teclas não toca; terminar uma nota longa com o dedo na
+   tela não começa a próxima (precisa de um toque novo);
+7. toque fora da área de jogo (placar, cantos de cima, laterais além de 3/4 de pista) é ignorado; dedo que já
+   estava na tela quando a partida começa ou volta da pausa não conta como toque.
 
 Arrastar exige o gesto de verdade [D]: o dedo precisa andar pelo menos max(26 px, 26% da largura da pista) em até
 0,26 s; ao soltar, o deslize final precisa de 85% dessa distância em menos de 0,2 s. Tremida do dedo, polegar
@@ -41,16 +48,10 @@ ter tocado outra nota). Arrasto que sobra de outro gesto (polegar rolando ao sol
 dedo) nunca erra: acerta na direção certa ou é ignorado. Cada dedo é independente: tocar, segurar e arrastar ao
 mesmo tempo com dedos diferentes funciona, com qualquer número de dedos na tela.
 
-Transições com o mesmo dedo, sem levantar [D]:
-- **barra → barra**: terminou uma barra e o dedo continua na tela: a barra seguinte na mesma pista começa sozinha
-  quando chega (até 0,8 s depois); deslizar o dedo para a pista de uma barra que está chegando também vale;
-- **barra → arrastar**: perto do fim da barra (último quarto ou 0,3 s), deslizar para uma tecla de arrastar que chega
-  agora termina a barra ali e acerta o arrasto;
-- **deslizar por cima de uma tecla**: um dedo encostado que entra numa pista acerta a barra que chega (janela do
-  ÓTIMO) ou a tecla que está exatamente no instante (janela do PERFEITO). Dedo parado não toca nada sozinho.
-
-Começo da partida: **os dois polegares**, um em cada bloco das pontas, ao mesmo tempo [V]. Um dedo só não começa
-(a tela pede "AGORA O POLEGAR DIREITO/ESQUERDO"); mouse e teclado começam com um toque, para testes no computador.
+Transição com o mesmo dedo, sem levantar [D]: **barra → arrastar** — perto do fim da barra (último quarto ou 0,3 s),
+arrastar o dedo numa tecla de arrastar **da pista onde o dedo está** termina a barra ali e acerta o arrasto (é um
+gesto de verdade, não um acerto automático). As transições automáticas antigas (barra → barra sem levantar,
+deslizar por cima de teclas) foram retiradas.
 
 Entrada no celular: eventos de toque nativos (TouchEvent) assim que o aparelho os mostra; sem pinça, rolagem ou
 cancelamento de um dedo porque outro encostou. Dedo encostado durante a pausa, a contagem 3-2-1 ou depois do erro
@@ -58,18 +59,22 @@ entra na partida no instante em que ela volta (a barra segurada durante a contag
 
 ## Julgamento
 
-Janelas = fração da área-alvo, convertida em ms pelo BPM [APK], com limites [D]:
+Janelas **fixas em milissegundos** [D] (antes eram frações da área-alvo convertidas pelo BPM: o BOM chegava a ±285 ms
+no Extremo a 146 BPM e ±355 ms no Normal, e tocar sem parar pegava quase toda tecla):
 
-| Categoria | Fração (toque) | Fração (swipe) | Limites toque (ms) | Pontos brutos [APK] |
-|---|---|---|---|---|
-| PERFEITO+ | 0,2 | 0,6 | 32–60 | 250 |
-| PERFEITO | 0,3 | 1,0 | 50–90 | 215 [D] |
-| ÓTIMO | 1,0 | 1,6 | 110–250 | 160 [D] |
-| BOM | 1,45 | 2,0 | 150–320 | 90 [D] |
-| ERROU | nota passou sem ação, swipe na direção errada (dedo na nota), cabeça do hold perdida | | | 0 |
+| Categoria | Toque, cabeça de longa, fase (Extremo) | Arrastar (Extremo) | Pontos brutos |
+|---|---|---|---|
+| PERFEITO+ | ±30 ms | ±50 ms | 250 |
+| PERFEITO | ±55 ms | ±80 ms | 215 |
+| ÓTIMO | ±90 ms | ±115 ms | 160 |
+| BOM | ±125 ms | ±150 ms | 90 |
+| ERROU | passou sem toque; toque antes do BOM (até 200 ms antes); toque fora de tecla; arrasto na direção errada com o dedo na tecla | | 0 |
 
-Área-alvo = 0,21 × janela visível [V]. Exemplo: 125 BPM no Extremo → PERFEITO+ ±40 ms, PERFEITO ±60 ms,
-ÓTIMO ±202 ms. As janelas não mudam com a velocidade escolhida pelo jogador.
+Difícil ×1,1 e Normal ×1,2 (a dificuldade também está na precisão exigida). O arrastar tem janela maior porque o
+instante medido é o começo do movimento reconhecido. Testes: `tests/unit/julgamento-estrito.test.ts` (tocar sem
+parar nas três pistas encerra no primeiro toque fora da tecla; toques aleatórios nunca acertam tecla longe) e
+`tests/unit/multitoque-matriz.test.ts` (22 casos de vários dedos); no jogo de verdade,
+`tools/qa/robo-matriz-multitoque.cjs`.
 
 ## Sequência e multiplicador [APK]
 
@@ -88,6 +93,9 @@ Janelas = fração da área-alvo, convertida em ms pelo BPM [APK], com limites [
   no placar do alto (como na referência, sem cobrir as teclas): o disco se acende num halo, clarão, três ondas de
   choque, faíscas saindo rápido do placar (mais a cada nível), tremida curta no ×4/×5
   e um sopro com faíscas que fica mais agudo a cada nível. No marco de barra cheia a tela pega fogo (som de ignição).
+- Fogo de partículas [D] (`src/game/render/fire.ts`): línguas de chama (núcleo branco-amarelo → laranja → vermelho)
+  e faíscas só pelas bordas da pista e embaixo dos blocos, nunca por cima das teclas; desenhado em 40% da
+  resolução. O brilho (bloom) tem teto: a parte de baixo nunca estoura.
 - Fogo e brilho [D] (`stepHeat` em `src/game/render/Playfield.ts`): o fogo começa aos 20 acertos seguidos, forte
   aos 50, máximo aos 200; **sobe rápido** (a tela volta a acender poucos acertos depois que a sequência recomeça)
   e **esfria devagar**: depois de um erro (tutorial ou "continuar") ou de toques imprecisos (BOM/ÓTIMO) o fogo vai
@@ -142,7 +150,7 @@ o que medimos no fim das partidas de referência (`reference-analysis/efeitos-so
 |---|---|
 | contagem 3-2-1 | tique e "vai" |
 | troca de fase | acorde curto |
-| ×2 / ×3 / ×4 / ×5 | faíscas agudas no instante do acerto + sopro de ar descendo (sem nota definida, não briga com o tom da música), mais agudo a cada nível |
+| ×2 / ×3 / ×4 / ×5 | "plim" claro: três sinos agudos subindo (acorde maior, registro alto) + sopro de ar, mais agudo a cada nível |
 | barra cheia (tela pegando fogo) | estrondo grave + chama + estalos |
 | MÚSICA COMPLETA | sopro subindo que abre num acorde maior brilhante |
 | resultado: contagem dos pontos | tique curto, cada vez mais agudo |

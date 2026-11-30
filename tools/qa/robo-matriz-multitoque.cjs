@@ -1,6 +1,7 @@
 // Robô da matriz de multitoque no jogo de verdade: chart sintético com todas as combinações, toques nativos (CDP).
 // Uso: npx vite --port 5180 (outro terminal) e depois
 //   DIFF=extreme node tools/qa/robo-matriz-multitoque.cjs musica-de-2-minutos.wav   (ONLY=5,17 roda só esses casos; LOG=1 mostra os eventos)
+// Se o Playwright do projeto não achar o navegador: PW_EXEC=/opt/pw-browsers/chromium (ou outro Chromium).
 // A música precisa ter mais de 80 s (o chart sintético vai até ~75 s). Um dedo por nota, do jeito certo; os
 // eventos do mesmo instante saem juntos (como uma mão de verdade).
 const { chromium } = require('playwright');
@@ -36,7 +37,7 @@ const CASES = [
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 const ANG = { right: 0, upRight: 45, up: 90, upLeft: 135, left: 180, downLeft: 225, down: 270, downRight: 315 };
 (async () => {
-  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'], ...(process.env.PW_EXEC ? { executablePath: process.env.PW_EXEC } : {}) });
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('PAGEERROR', e.message));

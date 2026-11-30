@@ -123,6 +123,27 @@ música (arquivo) ──FFmpeg──► mistura 44,1 kHz
 - **Música inteira:** até 4 minutos o chart vai até o fim da música; acima disso termina num trecho calmo entre
   3min15 e 3min45.
 
+## 6b. Gerador 5.1/5.2 (30/11): o que o vídeo comparativo (Duality) mostrou e o que mudou
+
+Detalhes e tabela nota a nota em `reference-analysis/video-comparativo-duality.md`.
+
+- **Tecla na grade da música.** O chart profissional fica na subdivisão do compasso; o nosso ficava no ataque
+  cru, 18–26 ms fora. Agora cada ataque a até 45 ms da grade local (semicolcheia, ou tercina) vai para ela:
+  desvio mediano contra a referência 26 → 13 ms; no banco sintético o erro contra o instante verdadeiro caiu
+  (graves: p95 9,4 → 0,6 ms) e 100% das teclas continuam no instante verdadeiro.
+- **Duplas pelo estilo e pela energia.** Referência: 43–51% das notas em dupla no metal, ~45% no pop denso, ~25%
+  na eletrônica, 3–15% em piano, hip-hop e voz. O gerador fazia 15–22% em tudo. Agora o estilo ouvido pelo
+  modelo do servidor dá o tanto e a energia do trecho dá o onde (refrão forte, não a introdução); no Difícil e
+  no Extremo, da fase 3 em diante, a dupla vira duas setas iguais em pistas vizinhas (→→ à esquerda, ←← à
+  direita, ↑↑), como no refrão da referência. Setas do Extremo quase sempre retas.
+- **Testado e descartado:** "nota longa primeiro" (som sustentado reservando a nota longa e tirando os toques
+  de baixo) piorou a coincidência com a referência em 6 de 8 músicas, e com a análise das faixas deste vídeo
+  comprimido o som sustentado da guitarra nem é detectado como tal. Fica como próximo passo, com uma medida
+  melhor de sustentação.
+- **Ainda abaixo da referência:** duplas no metal e no pop (27% e 16–19% contra 43–51%): nosso refrão põe
+  uma nota a cada colcheia e não sobra polegar livre para a dupla; a referência toca menos instantes e mais
+  duplas.
+
 ## 7. Editor de charts
 
 Fica em Ajustes → Editor de charts. Mostra:
