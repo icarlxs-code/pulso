@@ -183,6 +183,7 @@ export class PostFX {
   private scene: WebGLTexture;
   private levels: { a: Target; b: Target }[] = [];
   private fireT: Target | null = null;
+  private fireCleared = false;
   private W = 0;
   private H = 0;
 
@@ -263,6 +264,7 @@ export class PostFX {
       gl.deleteTexture(this.fireT.tex);
     }
     this.fireT = this.target(Math.max(8, Math.round(w / 3)), Math.max(8, Math.round(h / 3)));
+    this.fireCleared = false;
     // três níveis de bloom: 1/4, 1/8 e 1/16 da tela (largo e macio, como lente de câmera)
     this.levels = [4, 8, 16].map((k) => {
       const lw = Math.max(8, Math.round(w / k)), lh = Math.max(8, Math.round(h / k));
@@ -302,7 +304,7 @@ export class PostFX {
         this.draw(this.progs.bright, lv.a, (u) => {
           this.bind(0, input);
           gl.uniform1i(u('src'), 0);
-          gl.uniform1f(u('threshold'), 0.95 - h * 0.12);
+          gl.uniform1f(u('threshold'), 0.95 - h * 0.06);
           gl.uniform1f(u('knee'), 0.15);
         });
       } else {
@@ -329,7 +331,9 @@ export class PostFX {
     const t = hexRgb(p.tint);
     const fire = Math.max(0, Math.min(1, p.fire ?? 0));
     const time = p.still ? 0 : (p.time ?? 0) % 1000;
-    this.draw(this.progs.fire, this.fireT, (u) => {
+    // fogo do sombreador só se pedido (o jogo agora usa o fogo de partículas): sem pedido, nem roda o passo
+    if (fire > 0.005 || !this.fireCleared) this.draw(this.progs.fire, this.fireT, (u) => {
+      this.fireCleared = fire <= 0.005;
       gl.uniform1f(u('fire'), fire);
       gl.uniform1f(u('kick'), p.fireKick ?? 0);
       gl.uniform1f(u('time'), time);
@@ -352,7 +356,7 @@ export class PostFX {
       gl.uniform1f(u('fire'), fire);
       gl.uniform1f(u('haze'), p.still || p.reduceFlash ? 0 : 0.004);
       gl.uniform1f(u('time'), time);
-      gl.uniform1f(u('bloom'), 0.35 + h * 0.55 + p.pump * h * 0.25);
+      gl.uniform1f(u('bloom'), 0.3 + h * 0.3 + p.pump * h * 0.12);
       gl.uniform1f(u('aberr'), p.reduceFlash ? 0 : 0.003 + h * 0.008 + p.flash * 0.03);
       gl.uniform1f(u('vign'), 0.3);
       gl.uniform1f(u('sat'), 1.05 + h * 0.12);

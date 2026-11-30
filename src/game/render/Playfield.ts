@@ -3,6 +3,7 @@
 import { color, field, font, toneColor } from '../../design/tokens';
 import { holdXAt } from '../engine/chart';
 import { ScrollMap } from '../engine/scroll';
+import { FireSystem, type FireGeometry } from './fire';
 import type { GameEvent, GameSession } from '../engine/session';
 import type { HoldNote, Judgment, Lane, SwipeDir } from '../engine/types';
 import { hexA, mixHex, SpriteBank, type ThemeColors } from './sprites';
@@ -89,23 +90,22 @@ export class Playfield {
   private litLevel = 0;
   /** "Febre" da sequência (0..1): sobe a cada PERFEITO, esfria aos poucos quando a sequência cai. */
   private heat = 0;
+  private fireSys = new FireSystem();
+  private fireGeomCache: FireGeometry | null = null;
   /** Esfriamento por toques imprecisos (BOM/ÓTIMO), 0..0,6: some sozinho e com PERFEITOS seguidos. */
   private chill = 0;
-  private fireSprite: { key: string; c: HTMLCanvasElement } | null = null;
   private emberSprite: HTMLCanvasElement | null = null;
   private embers: { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; ph: number }[] = [];
   private emberAcc = 0;
   private failT0 = -1;
   private failReason: 'miss' | 'early' | 'stray' = 'miss';
   private heatBar: HTMLCanvasElement | null = null;
-  private zoneGlow: CanvasGradient | null = null;
   private shadeGrad: CanvasGradient | null = null;
   /** Teto de densidade de pixels (o controle de desempenho pode baixar). */
   maxDpr = 2;
   /** Fogo da sequência (0..1): começa aos 20 acertos seguidos, forte aos 50, máximo aos 200. */
   private fire = 0;
   private fireKickT0 = -1e9;
-  private flameSprite: HTMLCanvasElement | null = null;
   /** As chamas estão sendo desenhadas em WebGL (pós-processamento ligado)? Senão vão no Canvas 2D. */
   glFire = false;
   private lastPump = 0;
@@ -172,7 +172,6 @@ export class Playfield {
     this.sprites.prewarm();
     this.trackLayer = null;
     this.heatBar = null;
-    this.zoneGlow = null;
     this.shadeGrad = null;
     this.bgLayers = null;
     this.glowGrad = null;
@@ -218,6 +217,23 @@ export class Playfield {
     if (sy < this.H * 0.38) return false;
     const lx = this.laneXAt(sx, sy);
     return lx >= -0.75 && lx <= 2.75;
+  }
+
+  /** Geometria para o fogo: bordas externas dos trilhos em cada altura. */
+  private fireGeom(): FireGeometry {
+    if (this.fireGeomCache && this.fireGeomCache.W === this.W && this.fireGeomCache.H === this.H && this.fireGeomCache.padY === this.yPad) return this.fireGeomCache;
+    const g: FireGeometry = {
+      W: this.W,
+      H: this.H,
+      padY: this.yPad,
+      laneW: this.laneW,
+      edges: (y: number) => {
+        const u = this.uAtY(Math.max(this.yTop + 4, Math.min(this.H, y)));
+        return [this.x(u, -0.62), this.x(u, 2.62)];
+      },
+    };
+    this.fireGeomCache = g;
+    return g;
   }
 
   /** Largura de uma pista na zona de acerto (px CSS), usada para o limiar do swipe. */
@@ -385,6 +401,7 @@ export class Playfield {
       this.heat = 0;
       this.fire = 0;
       this.embers.length = 0;
+      this.fireSys.reset();
     }
     this.chill = 0;
     this.fireKickT0 = -1e9;
@@ -424,10 +441,8 @@ export class Playfield {
     const fade = this.completeT0 > 0 ? Math.max(0, 1 - (now - this.completeT0) / 0.8) : 1;
     ctx.globalAlpha = fade;
     ctx.drawImage(this.trackLayer, 0, 0, this.W, this.H);
-    if (!this.glFire) {
-      this.drawFire(now);
-      this.drawFlames2D(now);
-    }
+    // fogo de partículas (o mesmo com ou sem WebGL): só nas bordas da pista e embaixo dos blocos
+    this.fireSys.draw(ctx, this.fireGeom(), this.failT0 > 0 ? 0 : this.fire, dt, now, this.settings.reduceMotion);
     if (session && mode === 'playing') this.drawHeatFx(t, now, session);
     this.drawZoneFire(now);
     this.drawLaneGlows(now);
@@ -590,18 +605,84 @@ export class Playfield {
     fog.addColorStop(1, 'rgba(10,12,18,0)');
     ctx.fillStyle = fog;
     ctx.fillRect(0, yTop - 4, this.W, this.y(0.82) - yTop + 4);
-    // zona de acerto
+    // zona de acerto: uma peça de vidro escuro com espessura (a face da frente é a "margem" de baixo) e,
+    // em cada pista, um bloco branco de vidro em relevo (luz em cima, sombra embaixo, bordas finas)
     const L = field.noteLength / 2;
-    this.quad(ctx, -L, L, -0.48, 2.48);
-    ctx.fillStyle = hexA(mixHex(this.theme.accent, this.theme.bg2, 0.3), 0.9);
+    const zTop = L + 0.05;
+    const zBot = -L - 0.07;
+    const front = zBot - 0.2;
+    // face da frente (espessura da peça)
+    this.quad(ctx, front, zBot, -0.58, 2.58);
+    const gf = ctx.createLinearGradient(0, this.y(zBot), 0, this.y(front));
+    gf.addColorStop(0, '#1a1e27');
+    gf.addColorStop(1, '#07080c');
+    ctx.fillStyle = gf;
     ctx.fill();
+    // brilho na quina da frente
     ctx.lineWidth = 1.5;
-    ctx.strokeStyle = hexA(this.theme.accent, 0.65);
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.beginPath();
+    ctx.moveTo(this.x(zBot, -0.58), this.y(zBot));
+    ctx.lineTo(this.x(zBot, 2.58), this.y(zBot));
     ctx.stroke();
+    // tampo de vidro escuro
+    this.quad(ctx, zBot, zTop, -0.58, 2.58);
+    const gt = ctx.createLinearGradient(0, this.y(zTop), 0, this.y(zBot));
+    gt.addColorStop(0, hexA('#2a303c', 0.96));
+    gt.addColorStop(1, hexA('#141821', 0.98));
+    ctx.fillStyle = gt;
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.stroke();
+    // filete na cor da música na borda de cima (discreto: a zona não vira uma faixa colorida)
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = hexA(this.theme.accent, 0.55);
+    ctx.beginPath();
+    ctx.moveTo(this.x(zTop, -0.56), this.y(zTop));
+    ctx.lineTo(this.x(zTop, 2.56), this.y(zTop));
+    ctx.stroke();
+    // blocos de toque
+    const kL = L * 0.84;
+    for (let l = 0; l < 3; l++) {
+      const a = l - 0.43;
+      const b = l + 0.43;
+      // sombra projetada
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.55)';
+      ctx.shadowBlur = this.laneW * 0.12;
+      ctx.shadowOffsetY = this.laneW * 0.05;
+      this.quad(ctx, -kL, kL, a, b);
+      const gk = ctx.createLinearGradient(0, this.y(kL), 0, this.y(-kL));
+      gk.addColorStop(0, hexA('#f6f8fc', 0.95));
+      gk.addColorStop(0.55, hexA('#dfe3ea', 0.95));
+      gk.addColorStop(1, hexA('#b8bec9', 0.96));
+      ctx.fillStyle = gk;
+      ctx.fill();
+      ctx.restore();
+      // luz no alto do bloco e sombra na base (relevo)
+      this.quad(ctx, kL * 0.55, kL, a + 0.02, b - 0.02);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.fill();
+      this.quad(ctx, -kL, -kL * 0.6, a, b);
+      ctx.fillStyle = 'rgba(40,46,58,0.22)';
+      ctx.fill();
+      // reflexo diagonal (vidro)
+      this.quad(ctx, -kL * 0.2, kL * 0.5, a + 0.08, a + 0.2);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fill();
+      // tom da música bem leve
+      this.quad(ctx, -kL, kL, a, b);
+      ctx.fillStyle = hexA(this.theme.accent, 0.07);
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.stroke();
+    }
     const lbl = this.sprites!.padLabel;
     const lw = (this.laneW * 3 * 0.9);
     const lh = (lbl.height / lbl.width) * lw;
-    ctx.globalAlpha = 0.8;
+    ctx.globalAlpha = 0.28;
     ctx.drawImage(lbl, this.cx - lw / 2, this.yPad - lh / 2, lw, lh);
     ctx.globalAlpha = 1;
     return c;
@@ -676,12 +757,23 @@ export class Playfield {
       // realce do toque na célula da zona de acerto: instantâneo ao encostar, some em 140 ms ao soltar
       const pr = this.pressed[l] ? 1 : Math.max(0, 1 - (now - this.releaseT[l]) / 0.14);
       if (pr > 0.01) {
+        // bloco apertado: afunda (sombra no alto), acende na cor da música e ganha uma borda viva
         const pop = Math.max(0, 1 - (now - this.pressT[l]) / 0.12);
-        ctx.globalAlpha = (0.22 + 0.25 * pop) * pr;
-        this.quad(ctx, -L, L, l - 0.47, l + 0.47);
-        ctx.fillStyle = '#ffffff';
+        const kL = L * 0.84;
+        ctx.globalAlpha = (0.38 + 0.22 * pop) * pr;
+        this.quad(ctx, -kL, kL, l - 0.43, l + 0.43);
+        ctx.fillStyle = this.theme.hit;
         ctx.fill();
-        ctx.globalAlpha = 0.18 * pr;
+        ctx.globalAlpha = 0.22 * pr;
+        this.quad(ctx, kL * 0.45, kL, l - 0.43, l + 0.43);
+        ctx.fillStyle = '#000000';
+        ctx.fill();
+        ctx.globalAlpha = 0.9 * pr;
+        this.quad(ctx, -kL, kL, l - 0.43, l + 0.43);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = mixHex(this.theme.hit, '#ffffff', 0.5);
+        ctx.stroke();
+        ctx.globalAlpha = 0.16 * pr;
         this.quad(ctx, this.uBottom, -L, l - 0.5, l + 0.5);
         ctx.fillStyle = gg.hitBelow;
         ctx.fill();
@@ -918,62 +1010,6 @@ export class Playfield {
     this.drawSprite(img, u, laneX, alpha, k);
   }
 
-  /** Chamas atrás da pista: gradiente pré-desenhado, tremulando, com força proporcional à febre. */
-  private drawFire(now: number): void {
-    if (this.heat < 0.03) return;
-    const ctx = this.ctx;
-    const key = `${this.W}x${this.H}:${this.theme.glow}`;
-    if (!this.fireSprite || this.fireSprite.key !== key) {
-      const c = document.createElement('canvas');
-      const w = Math.max(64, Math.round(this.W * 0.5)), h = Math.max(64, Math.round(this.H * 0.5));
-      c.width = w;
-      c.height = h;
-      const g = c.getContext('2d')!;
-      const hot = mixHex('#ff7a1a', this.theme.glow, 0.8);
-      const core = mixHex('#ffffff', this.theme.hit, 0.7);
-      g.globalCompositeOperation = 'lighter';
-      for (let k = 0; k < 9; k++) {
-        const x = (w * (k + 0.5)) / 9 + (Math.sin(k * 7.3) * w) / 30;
-        const r = h * (0.55 + 0.35 * Math.abs(Math.sin(k * 3.1)));
-        g.save();
-        g.translate(x, h);
-        g.scale(0.45, 1);
-        const gr = g.createRadialGradient(0, 0, 0, 0, 0, r);
-        gr.addColorStop(0, hexA(core, 0.55));
-        gr.addColorStop(0.35, hexA(hot, 0.35));
-        gr.addColorStop(1, hexA(hot, 0));
-        g.fillStyle = gr;
-        g.fillRect(-r, -r, r * 2, r);
-        g.restore();
-      }
-      this.fireSprite = { key, c };
-    }
-    const c = this.fireSprite.c;
-    const still = this.settings.reduceMotion;
-    const flick = still ? 0.85 : 0.78 + 0.14 * Math.sin(now * 11.3) + 0.08 * Math.sin(now * 23.7 + 1.3);
-    const hgt = this.H * (0.25 + 0.5 * this.heat) * (still ? 1 : 1 + 0.05 * Math.sin(now * 7.1));
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    // por cima da pista só um calor suave na base; as chamas fortes ficam nas laterais
-    ctx.globalAlpha = Math.min(1, this.heat * 0.55) * flick;
-    ctx.drawImage(c, -this.W * 0.1, this.H - hgt * 0.7, this.W * 1.2, hgt * 0.7);
-    const sideH = hgt * 1.5;
-    ctx.globalAlpha = Math.min(1, this.heat * 1.2) * flick;
-    ctx.drawImage(c, -this.W * 0.25, this.H - sideH, this.W * 0.5, sideH);
-    ctx.drawImage(c, this.W * 0.75, this.H - sideH, this.W * 0.5, sideH);
-    if (this.heat > 0.4) {
-      if (!this.zoneGlow) {
-        const gr = ctx.createRadialGradient(this.cx, this.yPad, 0, this.cx, this.yPad, this.laneW * 2.4);
-        gr.addColorStop(0, hexA(mixHex('#ff9a3c', this.theme.glow, 0.85), 1));
-        gr.addColorStop(1, 'rgba(0,0,0,0)');
-        this.zoneGlow = gr;
-      }
-      ctx.globalAlpha = Math.min(1, 0.3 * (this.heat - 0.4) * flick);
-      ctx.fillStyle = this.zoneGlow;
-      ctx.fillRect(0, this.yPad - this.laneW * 2.4, this.W, this.laneW * 4.8);
-    }
-    ctx.restore();
-  }
 
   /**
    * Animação da sequência: a pista pulsa na batida, colunas de luz sobem nas laterais seguindo a música e
@@ -1123,7 +1159,7 @@ export class Playfield {
       flash: Math.max(b, st, fail),
       pump: this.heat > 0.08 ? this.lastPump : 0,
       tint: fail > 0 ? '#ff2d55' : this.theme.glow,
-      fire: this.fire * (1 + 0.12 * this.lastPump),
+      fire: 0, // o fogo é de partículas (fire.ts); o sombreador só cuida do brilho
       fireKick: this.fireKick(now),
       time: now,
       still: this.settings.reduceMotion,
@@ -1140,75 +1176,6 @@ export class Playfield {
     return Math.max(0, 1 - (now - this.fireKickT0) / 0.9);
   }
 
-  /** Chamas no Canvas 2D (sem WebGL): línguas de fogo subindo pelas bordas da pista e pela base. */
-  private drawFlames2D(now: number): void {
-    const f = this.fire;
-    if (f < 0.02) return;
-    const ctx = this.ctx;
-    if (!this.flameSprite) {
-      const c = document.createElement('canvas');
-      c.width = 64;
-      c.height = 256;
-      const g = c.getContext('2d')!;
-      g.globalCompositeOperation = 'lighter';
-      const layers: [number, string, number][] = [
-        [1, 'rgba(200,30,5,0.55)', 1],
-        [0.78, 'rgba(255,110,20,0.6)', 0.8],
-        [0.5, 'rgba(255,210,90,0.7)', 0.55],
-        [0.28, 'rgba(255,250,220,0.8)', 0.32],
-      ];
-      for (const [hk, col, wk] of layers) {
-        const h = 256 * hk, w = 30 * wk;
-        const gr = g.createLinearGradient(0, 256, 0, 256 - h);
-        gr.addColorStop(0, col);
-        gr.addColorStop(1, 'rgba(0,0,0,0)');
-        g.fillStyle = gr;
-        g.beginPath();
-        g.moveTo(32 - w, 256);
-        g.bezierCurveTo(32 - w, 256 - h * 0.45, 32 - w * 0.2, 256 - h * 0.7, 32, 256 - h);
-        g.bezierCurveTo(32 + w * 0.2, 256 - h * 0.7, 32 + w, 256 - h * 0.45, 32 + w, 256);
-        g.closePath();
-        g.fill();
-      }
-      this.flameSprite = c;
-    }
-    const spr = this.flameSprite;
-    const still = this.settings.reduceMotion;
-    const lift = f * (1 + this.fireKick(now) * 0.6);
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    // bordas: fora da pista, acompanhando a perspectiva
-    const n = 9;
-    for (const side of [-1, 1]) {
-      for (let k = 0; k < n; k++) {
-        const u = this.uBottom + ((0.55 - this.uBottom) * k) / n;
-        const lx = side < 0 ? -0.75 - 0.15 * Math.sin(k * 2.3) : 2.75 + 0.15 * Math.sin(k * 1.7);
-        const x = this.x(u, lx);
-        const yb = this.y(u);
-        const ph = k * 1.93 + (side > 0 ? 0.7 : 0);
-        const flick = still ? 0.8 : 0.62 + 0.25 * Math.sin(now * 9.1 + ph) + 0.13 * Math.sin(now * 17.3 + ph * 2.1);
-        const h = this.H * (0.1 + 0.32 * lift) * flick * (1 - k / (n * 1.6));
-        const w = this.laneW * (0.55 + 0.25 * lift) * this.scale(u);
-        const sway = still ? 0 : Math.sin(now * 3.7 + ph) * w * 0.12;
-        ctx.globalAlpha = Math.min(1, 0.35 + 0.75 * f);
-        ctx.drawImage(spr, x - w / 2 + sway, yb - h, w, h);
-      }
-    }
-    // base: abaixo da zona de acerto, por toda a largura
-    const yBase = this.H + 4;
-    const maxH = Math.max(0, this.H - this.yPad - this.laneW * 0.55);
-    const m = 11;
-    for (let k = 0; k < m; k++) {
-      const x = (this.W * (k + 0.5)) / m;
-      const ph = k * 2.71;
-      const flick = still ? 0.8 : 0.6 + 0.28 * Math.sin(now * 10.3 + ph) + 0.12 * Math.sin(now * 19.1 + ph * 1.7);
-      const h = Math.min(maxH, this.H * (0.04 + 0.08 * lift)) * flick;
-      const w = (this.W / m) * 1.5;
-      ctx.globalAlpha = Math.min(0.6, 0.12 + 0.3 * f);
-      ctx.drawImage(spr, x - w / 2, yBase - h, w, h);
-    }
-    ctx.restore();
-  }
 
   /** Zona de acerto em brasa: contorno quente que tremula quando a sequência pega fogo. */
   private drawZoneFire(now: number): void {
@@ -1238,7 +1205,7 @@ export class Playfield {
       while (this.emberAcc >= 1 && this.embers.length < 200) {
         this.emberAcc -= 1;
         // a maioria sobe pelas bordas, fora da pista
-        const side = Math.random() < 0.8;
+        const side = true; // brasas só pelas bordas: nada passa por cima das teclas
         const edge = this.W * 0.16;
         this.embers.push({
           x: side ? (Math.random() < 0.5 ? Math.random() * edge : this.W - Math.random() * edge) : Math.random() * this.W,

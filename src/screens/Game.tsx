@@ -97,7 +97,7 @@ export function Game({
           uiVolume: s.uiVolume,
           offsetMs: s.offsetMs,
           visualOffsetMs: s.visualOffsetMs ?? 0,
-          speed: s.speed,
+          speed: 1, // velocidade única do jogo (sem ajuste do jogador)
           haptics: s.haptics,
           reduceMotion: s.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches,
           reduceFlash: s.reduceFlash,

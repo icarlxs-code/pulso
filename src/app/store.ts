@@ -88,6 +88,13 @@ export async function boot(): Promise<void> {
     settings = { ...settings, autoOffsetMs: 0, syncFix: 2 };
     await storage.set('settings', settings);
   }
+  // sem velocidade nem calibração à mão: a velocidade é a do jogo e a sincronia é automática (atraso informado
+  // pelo aparelho + ajuste fino pelos toques). Ajustes manuais antigos saem; o automático acumulado fica.
+  if ((settings.syncFix ?? 0) < 3) {
+    const auto = settings.autoOffsetMs ?? 0;
+    settings = { ...settings, speed: 1, offsetMs: auto, visualOffsetMs: auto, calibrations: {}, autoCalibrate: true, syncFix: 3 };
+    await storage.set('settings', settings);
+  }
   applyMotionClass(settings.reduceMotion);
   setState({ storageKind: storage.kind, profile, settings, progress });
   await refreshCatalog();

@@ -73,8 +73,10 @@ export const field = {
   scoreRadiusW: 0.25,
   judgeTextY: 0.31,
   trackTopY: 0.234,
-  padY: 0.717,
-  trackWidthAtPad: 0.88,
+  /** Linha dos blocos de toque: mais embaixo (antes 0,717, ficava muito no meio da tela). */
+  padY: 0.752,
+  /** Pista um pouco mais larga na zona de toque (antes 0,88): blocos ~5% maiores. */
+  trackWidthAtPad: 0.92,
   /** Distância da câmera / comprimento visível (C/janela medido = 3,4). */
   cameraDepth: 3.4,
   /** Comprimento da nota em fração da janela visível (= área-alvo). */

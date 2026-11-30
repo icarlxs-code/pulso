@@ -91,7 +91,31 @@ export function currentRoute(): Route {
   return nav.stack[nav.stack.length - 1];
 }
 
+/**
+ * Partida em tela cheia (some a barra do navegador). Pedido dentro do toque que abriu a partida, como o navegador
+ * exige; onde não existe (iPhone fora da tela de início) nada acontece. Ao sair da partida, volta ao normal.
+ */
+function gameFullscreen(on: boolean): void {
+  if (typeof document === 'undefined') return;
+  try {
+    const d = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    const active = !!(document.fullscreenElement || d.webkitFullscreenElement);
+    if (on && !active) {
+      if (el.requestFullscreen) void el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+      else el.webkitRequestFullscreen?.();
+    } else if (!on && active) {
+      if (document.exitFullscreen) void document.exitFullscreen().catch(() => {});
+      else d.webkitExitFullscreen?.();
+    }
+  } catch {
+    /* sem tela cheia neste aparelho */
+  }
+}
+
 export function navigate(route: Route, opts: { replace?: boolean; reset?: boolean } = {}): void {
+  if (route.name === 'game') gameFullscreen(true);
+  else if (currentRoute().name === 'game') gameFullscreen(false);
   if (opts.reset) {
     emit({ stack: [route], dir: 'forward' });
     history.replaceState({ depth: 0 }, '');
@@ -108,6 +132,7 @@ export function navigate(route: Route, opts: { replace?: boolean; reset?: boolea
 /** Volta uma tela. Retorna false se já estiver na raiz. */
 export function back(): boolean {
   if (nav.stack.length <= 1) return false;
+  if (currentRoute().name === 'game') gameFullscreen(false);
   emit({ stack: nav.stack.slice(0, -1), dir: 'back' });
   return true;
 }

@@ -266,22 +266,24 @@ const gens: Record<SfxName, Gen> = {
   },
 
   /**
-   * Multiplicador subiu: o brilho cai no instante do acerto (três faíscas bem agudas em 60 ms) e um sopro de ar
-   * descendo fica por baixo; sem nota definida no corpo do som, não briga com o tom da música. ×3, ×4 e ×5 soam
-   * mais agudos (playbackRate).
+   * Multiplicador subiu (×2, ×3, ×4, ×5): um "plim" claro e curto que se destaca da música: três sinos agudos
+   * subindo (acorde maior, registro alto, para não brigar com o tom da música), um sopro de ar por baixo e um
+   * brilho que some em meio segundo. ×3, ×4 e ×5 soam mais agudos (playbackRate).
    */
   mult: (sr) => {
-    const x = buf(sr, 0.55);
+    const x = buf(sr, 0.75);
     const rnd = noise(17);
-    const n = new Float32Array(Math.floor(0.45 * sr));
+    const n = new Float32Array(Math.floor(0.35 * sr));
     for (let i = 0; i < n.length; i++) n[i] = rnd();
-    const w = bandSweep(sr, n, (t) => 6500 * Math.pow(0.22, Math.min(1, t / 0.35)), 1.6);
+    const w = bandSweep(sr, n, (t) => 2500 * Math.pow(2.4, Math.min(1, t / 0.18)), 1.4);
     for (let i = 0; i < w.length; i++) {
       const t = i / sr;
-      x[i] += w[i] * Math.min(1, t / 0.006) * Math.exp(-t / 0.12) * 1.1;
+      x[i] += w[i] * Math.min(1, t / 0.01) * Math.exp(-t / 0.09) * 0.55;
     }
-    [2637.02, 3951.07, 5274.04].forEach((f, k) => bell(x, sr, k * 0.03, f, 0.36 - k * 0.07, 0.1, [1, 2.76]));
-    return normalize(x, 0.3, sr);
+    // mi6, sol#6, si6 (acorde maior), um atrás do outro em 45 ms, e um mi7 de brilho no fim
+    [1318.51, 1661.22, 1975.53].forEach((f, k) => bell(x, sr, k * 0.045, f, 0.55, 0.16, [1, 2.76, 5.4], 0.03));
+    bell(x, sr, 0.14, 2637.02, 0.35, 0.28, [1, 2.76], 0.02);
+    return normalize(x, 0.5, sr);
   },
 
   /** A tela pegou fogo: estrondo grave descendo + chama (ruído) subindo + estalos. */

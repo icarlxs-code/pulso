@@ -47,16 +47,12 @@ export function SettingsScreen() {
         />
       </div>
 
-      <h2 className="section-title">Sincronia</h2>
+      <h2 className="section-title">Ferramentas</h2>
       <div className="settings-group">
-        <button type="button" className="row-link" onClick={() => navigate({ name: 'calibration' })}>
-          <span>
-            Calibrar latência
-            <br />
-            <small className="prose">Toque junto com o metrônomo para medir o atraso do seu aparelho e fone</small>
-          </span>
-          <Icon name="next" />
-        </button>
+        <p className="prose" style={{ margin: '0 0 var(--s-2)' }}>
+          A sincronia é automática: o jogo desconta o atraso do fone ou alto-falante e se ajusta sozinho pelos seus
+          toques. A velocidade das notas é a do jogo, igual para todos.
+        </p>
         <button type="button" className="row-link" onClick={() => navigate({ name: 'audit' })}>
           <span>
             Auditoria de sincronia
@@ -73,43 +69,10 @@ export function SettingsScreen() {
           </span>
           <Icon name="next" />
         </button>
-        <Slider
-          label="Ajuste do som (julgamento)"
-          value={s.offsetMs}
-          min={-250}
-          max={250}
-          step={1}
-          format={(v) => `${v > 0 ? '+' : ''}${v} ms`}
-          onChange={(v) => void updateSettings({ offsetMs: Math.round(v) })}
-        />
-        <Slider
-          label="Ajuste da imagem (notas na linha)"
-          value={s.visualOffsetMs ?? 0}
-          min={-150}
-          max={150}
-          step={1}
-          format={(v) => `${v > 0 ? '+' : ''}${v} ms`}
-          onChange={(v) => void updateSettings({ visualOffsetMs: Math.round(v) })}
-        />
-        <Toggle
-          label="Ajuste fino automático"
-          description="Depois de cada partida, corrige o ajuste do som pelos seus toques (só quando o desvio é consistente)"
-          checked={s.autoCalibrate !== false}
-          onChange={(v) => void updateSettings({ autoCalibrate: v })}
-        />
       </div>
 
       <h2 className="section-title">Jogo</h2>
       <div className="settings-group">
-        <Slider
-          label="Velocidade das notas"
-          value={s.speed}
-          min={0.7}
-          max={1.6}
-          step={0.05}
-          format={(v) => `${v.toFixed(2)}×`}
-          onChange={(v) => void updateSettings({ speed: Math.round(v * 100) / 100 })}
-        />
         <Toggle label="Vibração" description="Quando o aparelho permitir" checked={s.haptics} onChange={(v) => void updateSettings({ haptics: v })} />
         <Toggle
           label="Mostrar adiantado/atrasado"

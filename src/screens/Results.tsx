@@ -265,10 +265,7 @@ export function Results({ data }: { data: ResultsData }) {
             {timingAdvice && !data.calibrationMs && (
               <div className="reward">
                 <Icon name="timer" />
-                <span style={{ flex: 1 }}>{timingAdvice} A calibração pode ajudar.</span>
-                <Button variant="secondary" onClick={() => navigate({ name: 'calibration' })}>
-                  Calibrar
-                </Button>
+                <span style={{ flex: 1 }}>{timingAdvice}</span>
               </div>
             )}
           </div>

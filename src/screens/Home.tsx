@@ -348,9 +348,9 @@ export function Home() {
           <Icon name="download" style={{ transform: 'rotate(180deg)' }} />
           <span>Enviar música</span>
         </button>
-        <button type="button" className="hub-card" onClick={() => navigate({ name: 'calibration' })}>
-          <Icon name="timer" />
-          <span>Calibrar</span>
+        <button type="button" className="hub-card" onClick={() => navigate({ name: 'profile' })}>
+          <Icon name="trophy" />
+          <span>Perfil</span>
         </button>
         <button type="button" className="hub-card hub-card--count" onClick={() => navigate({ name: 'collection' })}>
           <strong>{catalog.length}</strong>
