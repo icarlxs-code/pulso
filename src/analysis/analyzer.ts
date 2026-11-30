@@ -67,6 +67,8 @@ export interface Analysis {
   onsets: Onset[];
   sectionTimes: number[]; // inícios de seção (s)
   energy: Float32Array;   // energia por segundo (0..1)
+  /** Estilo ouvido pelo modelo no servidor (motor de faixas), ex.: 'metal', 'pop'. Ausente no aparelho. */
+  style?: string;
 }
 
 export interface Progress {

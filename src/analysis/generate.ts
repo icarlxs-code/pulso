@@ -127,6 +127,12 @@ const GRID_W: Record<number, number> = { 1: 0.5, 2: 0.32, 4: 0.12, 3: 0.12, 8: 0
 /** A voz conduz: fração mínima da força do compasso vinda da voz e bônus das sílabas (ajustável nos testes). */
 export const VOZ = { share: 0.2, bonus: 0.8 };
 
+/** Fator de duplas por estilo (o estilo vem do modelo do servidor; sem estilo, 1). Medido nas referências. */
+export const PAR_ESTILO: Record<string, number> = {
+  metal: 2.2, rock: 1.8, dubstep: 1.9, eletronica: 1.4, pop: 1.6, funk: 1.1, latina: 1, pagode: 1, forro: 1,
+  reggae: 0.8, country: 0.9, hiphop: 0.7, rnb: 0.7, blues: 0.8, gospel: 0.8, jazz: 0.6, classica: 0.5,
+};
+
 /** Até quantos segundos um ataque é puxado para a grade da música (ver snapBeat). */
 export const SNAP_S = 0.045;
 
@@ -545,7 +551,12 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
         const nxt = chosen[i + 1];
         const rising = nxt ? pitchOf(nxt) >= pitch : pitch >= lastPitch;
         let dir: SwipeDir = rising ? 'up' : 'down';
-        if (d === 'extreme' && lane !== lastLane) dir = ((rising ? 'up' : 'down') + (lane > lastLane ? 'Right' : 'Left')) as SwipeDir;
+        if (d === 'extreme' && lane !== lastLane) {
+          // referência: setas quase sempre retas (→ ← ↑); diagonal de vez em quando, na troca de pista
+          dir = hash01(t, 10) < 0.3
+            ? (((rising ? 'up' : 'down') + (lane > lastLane ? 'Right' : 'Left')) as SwipeDir)
+            : lane > lastLane ? 'right' : 'left';
+        }
         else if (d === 'hard' && lane !== lastLane && hash01(t, 5) < 0.4) dir = lane > lastLane ? 'right' : 'left';
         n.d = P.dirs.includes(dir) ? dir : 'up';
       }
@@ -560,7 +571,11 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     // (referência medida: 25–51% das notas em duplas nas músicas pesadas, quase sempre em pistas vizinhas e, nos
     // refrões, duas setas na mesma direção)
     const heavy = o.grid === 1 || o.kind === 'cymbal' || o.kind === 'kick' || o.kind === 'snare' || (o.bands & 5) === 5;
-    if (lvl.double > 0 && n.k !== 'hold' && o.strength > 0.5 && heavy && hash01(t, 6) < lvl.double * 2.5) {
+    // quantas duplas: o estilo decide o tanto (referências: metal e pop denso ~45–50% das notas em dupla,
+    // eletrônica ~25%, piano/hip-hop/voz 3–15%) e a energia decide onde (refrão forte, não a introdução)
+    const loud = Math.min(1.3, Math.max(0.3, (energyAt(t) / eRef - 0.55) / 0.4));
+    const pairP = lvl.double * 2.5 * (PAR_ESTILO[a.style ?? ''] ?? 1) * loud;
+    if (lvl.double > 0 && n.k !== 'hold' && o.strength > 0.5 && heavy && hash01(t, 6) < pairP) {
       const other = (1 - thumb) as 0 | 1;
       const near = hash01(t, 7) < 0.7;
       const lanes2 = lane === 1 ? [other === 0 ? 0 : 2] : lane === 0 ? (near ? [1, 2] : [2, 1]) : near ? [1, 0] : [0, 1];

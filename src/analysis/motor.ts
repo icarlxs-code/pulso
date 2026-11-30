@@ -170,5 +170,6 @@ export function mergeMotor(mix: Analysis, m: MotorAnalise, opts: { stemOnly?: bo
     }
     dedup.push(o);
   }
-  return { ...mix, onsets: dedup, version: `${mix.version}+motor${m.versao}` };
+  const style = (m as { estilo?: { estilo?: { id?: string } } }).estilo?.estilo?.id;
+  return { ...mix, onsets: dedup, version: `${mix.version}+motor${m.versao}`, ...(style ? { style } : {}) };
 }
