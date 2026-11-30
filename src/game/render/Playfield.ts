@@ -123,8 +123,6 @@ export class Playfield {
   private shocks: { t0: number; color: string; big: boolean }[] = [];
   /** Feixe de luz horizontal na linha do julgamento (PERFEITO+ a partir do ×3). */
   private beamT0 = -1e9;
-  /** Avisos de nota longa: "LONGA PERFEITA +N" e "5 LONGAS PERFEITAS". */
-  private holdPops: { t0: number; x: number; text: string; sub: string; big: boolean }[] = [];
   private bgLayers: { off: HTMLCanvasElement; on: HTMLCanvasElement } | null = null;
   private glowGrad: { hitBelow: CanvasGradient; hitAbove: CanvasGradient; missBelow: CanvasGradient; missAbove: CanvasGradient } | null = null;
   private flareGrad: CanvasGradient | null = null;
@@ -338,12 +336,10 @@ export class Playfield {
         case 'holdEnd':
           this.holdingLanes.delete(e.note.lane);
           if (e.full) {
-            this.holdPops.push({ t0: now, x: this.x(0, holdXAt(e.note, e.note.end)), text: 'LONGA PERFEITA', sub: `+${Math.round(e.points)}`, big: false });
             this.spawnSparks(Math.round(holdXAt(e.note, e.note.end)) as Lane, 14);
           }
           break;
         case 'holdCombo':
-          this.holdPops.push({ t0: now, x: this.cx, text: `${e.count} LONGAS PERFEITAS`, sub: 'SEGUROU TUDO!', big: true });
           this.shocks.push({ t0: now, color: this.theme.glow, big: true });
           this.fireKickT0 = now;
           break;
@@ -427,7 +423,6 @@ export class Playfield {
     this.failT0 = -1;
     this.burst = null;
     this.shocks = [];
-    this.holdPops = [];
     this.beamT0 = -1e9;
     if (!keepHeat) {
       this.tier = 0;
@@ -504,11 +499,9 @@ export class Playfield {
     ctx.globalAlpha = 1;
     this.drawRings(now);
     this.drawShocks(now);
-    if (session) this.drawHoldMeters(t, session);
     this.drawStageBanner(now);
     this.drawBeam(now);
     this.drawJudgment(now);
-    this.drawHoldPops(now);
     if (mode === 'ready') this.dim(0.45);
     else this.drawHud(hud, t, session, now);
     if (this.burst) this.drawBurst(now);
@@ -1142,89 +1135,7 @@ export class Playfield {
     ctx.restore();
   }
 
-  /** Nota longa sendo segurada: anel que se completa até 100% e os pontos acumulando em cima da tecla. */
-  private drawHoldMeters(t: number, s: GameSession): void {
-    const ctx = this.ctx;
-    for (let i = 0; i < s.chart.notes.length; i++) {
-      const st = s.states[i];
-      if (st.status !== 'holding') continue;
-      const n = s.chart.notes[i] as HoldNote;
-      const f = Math.max(0, Math.min(1, (t - n.t) / Math.max(0.01, n.end - n.t)));
-      const x = this.x(0, holdXAt(n, Math.min(t, n.end)));
-      const y = this.yPad;
-      const r = this.laneW * 0.3;
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineWidth = Math.max(3, this.laneW * 0.05);
-      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = f >= 0.97 ? '#ffffff' : this.theme.glow;
-      ctx.shadowColor = this.theme.glow;
-      ctx.shadowBlur = 12;
-      ctx.beginPath();
-      ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2);
-      ctx.stroke();
-      const pts = s.holdPoints.get(i) ?? 0;
-      if (pts > 0) {
-        // pontos acumulados numa pastilha escura (legível sobre a pista clara), crescendo enquanto segura
-        const txt = `+${Math.round(pts)}`;
-        const fs = Math.round(this.laneW * 0.19);
-        ctx.font = `800 ${fs}px ${font.family}`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const tw = ctx.measureText(txt).width;
-        const py = y - r - this.laneW * 0.2;
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = 'rgba(8,10,14,0.78)';
-        ctx.beginPath();
-        ctx.roundRect(x - tw / 2 - fs * 0.45, py - fs * 0.72, tw + fs * 0.9, fs * 1.44, fs * 0.72);
-        ctx.fill();
-        ctx.strokeStyle = hexA(this.theme.glow, 0.8);
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(txt, x, py + 1);
-      }
-      ctx.restore();
-    }
-  }
 
-  /** "LONGA PERFEITA +N" na pista e "5 LONGAS PERFEITAS" grande no meio da tela. */
-  private drawHoldPops(now: number): void {
-    if (!this.holdPops.length) return;
-    const ctx = this.ctx;
-    this.holdPops = this.holdPops.filter((p) => {
-      const age = now - p.t0;
-      const dur = p.big ? 1.6 : 0.9;
-      if (age > dur) return false;
-      const k = age / dur;
-      const pop = Math.min(1, age / 0.12);
-      const scale = (p.big ? 1 : 0.75) * (0.7 + 0.3 * pop) * (1 + (p.big ? 0.06 : 0.1) * Math.sin(Math.min(1, age / 0.25) * Math.PI));
-      const y = (p.big ? this.H * 0.44 : this.yPad - this.laneW * 1.05) - (p.big ? 0 : this.laneW * 0.5 * k);
-      ctx.save();
-      ctx.globalAlpha = k < 0.75 ? 1 : 1 - (k - 0.75) / 0.25;
-      // o texto nunca sai da tela (nota longa na pista da ponta)
-      ctx.translate(Math.max(this.W * 0.3, Math.min(this.W * 0.7, p.x)), y);
-      ctx.scale(scale, scale);
-      ctx.textAlign = 'center';
-      ctx.shadowColor = this.theme.glow;
-      ctx.shadowBlur = p.big ? 26 : 14;
-      ctx.font = `900 ${Math.round(this.laneW * (p.big ? 0.34 : 0.2))}px ${font.family}`;
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = this.laneW * 0.05;
-      ctx.strokeStyle = 'rgba(6,8,12,0.75)';
-      ctx.strokeText(p.text, 0, 0);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(p.text, 0, 0);
-      ctx.fillStyle = p.big ? this.theme.glow : '#ffffff';
-      ctx.font = `800 ${Math.round(this.laneW * (p.big ? 0.22 : 0.17))}px ${font.family}`;
-      ctx.fillText(p.sub, 0, this.laneW * (p.big ? 0.34 : 0.22));
-      ctx.restore();
-      return true;
-    });
-  }
 
   private drawHeatFx(t: number, now: number, s: GameSession): void {
     const h = this.heat;
