@@ -30,7 +30,7 @@ interface P {
   side: number; // -1 esquerda, 1 direita, 0 base
 }
 
-const MAX = 700;
+const MAX = 1000;
 /** Paleta padrão da chama pela idade (0 = nasceu, 1 = vira fumaça): fogo de verdade, laranja. */
 const RAMP_FOGO: [number, string][] = [
   [0, '#fff4d6'],
@@ -171,7 +171,8 @@ export class FireSystem {
       // toda embaixo, então o fogo sobe pelas laterais onde há espaço, lambendo a borda
       const yy = g.H * (0.3 + 0.7 * Math.sqrt(this.random()));
       const [l, rr] = g.edges(yy);
-      const out = lane * (0.02 + this.random() * 0.3);
+      // com a sequência alta, as chamas se espalham mais para fora (a tela inteira pega fogo dos lados)
+      const out = lane * (0.02 + this.random() * (0.3 + 0.35 * fire * fire));
       p.x = side < 0 ? Math.max(-lane * 0.1, l - out) : Math.min(g.W + lane * 0.1, rr + out);
       p.y = yy;
     }
@@ -182,9 +183,9 @@ export class FireSystem {
       p.vy = -g.H * (0.45 + this.random() * 0.55) * heat;
       p.life = 0.6 + this.random() * 0.7;
     } else {
-      p.size = lane * (0.26 + this.random() * 0.3) * (side === 0 ? 0.6 : 1);
+      p.size = lane * (0.26 + this.random() * 0.3) * (side === 0 ? 0.6 : 1) * (1 + 0.45 * fire * fire);
       p.vx = (this.random() - 0.5) * lane * 0.25;
-      p.vy = -g.H * (0.16 + this.random() * 0.14) * heat * (side === 0 ? 0.45 : 1);
+      p.vy = -g.H * (0.16 + this.random() * 0.14) * heat * (side === 0 ? 0.45 : 1) * (1 + 0.35 * fire * fire);
       p.life = (0.55 + this.random() * 0.5) * (side === 0 ? 0.6 : 1);
     }
   }
@@ -197,7 +198,7 @@ export class FireSystem {
     let ctx = target;
     if (!this.sprites.length) this.build();
     if (fire > 0.02 && !still) {
-      this.acc += dt * (60 + 300 * fire);
+      this.acc += dt * (60 + 300 * fire + 260 * fire * fire);
       while (this.acc >= 1) {
         this.acc -= 1;
         this.spawn(0, g, fire);
@@ -257,7 +258,7 @@ export class FireSystem {
       // cresce e depois afina; esfria com a idade
       const size = p.size * (0.55 + 0.9 * Math.sin(Math.min(1, k * 1.25) * Math.PI * 0.85)) * (1 - 0.35 * k);
       const idx = Math.min(STEPS - 1, Math.floor(k * STEPS));
-      const alpha = Math.min(1, k * 8) * (1 - k) * (0.4 + 0.45 * fire);
+      const alpha = Math.min(1, k * 8) * (1 - k) * (0.4 + 0.5 * fire);
       ctx.globalAlpha = alpha;
       // língua de chama: fina e alta, esticando enquanto sobe
       const wq = size * (0.62 - 0.22 * k);
