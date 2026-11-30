@@ -356,7 +356,14 @@ async function removeLocal(id: string): Promise<void> {
 
 /** Os charts já foram feitos com a voz separada (no aparelho ou no servidor)? Ou corrigidos à mão? */
 export function chartsHaveVoice(charts: Record<string, { version?: string } | undefined> | undefined): boolean {
-  return Object.values(charts ?? {}).some((c) => /\+motor|\+editado/.test(c?.version ?? ''));
+  const cur = GENERATOR_VERSION.split('.').slice(0, 2).join('.');
+  return Object.values(charts ?? {}).some((c) => {
+    const v = c?.version ?? '';
+    if (v.includes('+editado')) return true;
+    // voz separada no aparelho com um gerador antigo: refaz (curvas novas, etc.); do servidor: ele refaz
+    if (v.includes('+motorapp')) return v.startsWith(cur + '.');
+    return v.includes('+motor');
+  });
 }
 
 const voiceQueue: { id: string; buf?: AudioBuffer }[] = [];

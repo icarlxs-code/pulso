@@ -92,7 +92,7 @@ export const PROFILES: Record<Difficulty, Profile> = {
     laneGap: 0.2,
     holdMinS: 0.5,
     holdRate: 0.8,
-    curveRate: 0.2,
+    curveRate: 0.35,
     endFlickRate: 0.25,
     dirs: CARD,
   },
@@ -108,7 +108,7 @@ export const PROFILES: Record<Difficulty, Profile> = {
     laneGap: 0.165,
     holdMinS: 0.42,
     holdRate: 0.75,
-    curveRate: 0.4,
+    curveRate: 0.65,
     endFlickRate: 0.4,
     dirs: ALL8,
   },
@@ -537,6 +537,9 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     const b = round6(snapBeat(t));
     const n: RawNote = { b, l: lane as 0 | 1 | 2, k: 'tap' };
     let x1 = lane;
+    /** Fração da nota longa em que a curva começa e termina; `zig`: pista do zigue-zague (vai e volta). */
+    let curve: [number, number] = [0.3, 0.7];
+    let zig = -1;
     if (holdLen > 0) {
       n.k = 'hold';
       if (o.longVowel) vowelNotes.add(n);
@@ -546,16 +549,30 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
       const glide = o.pitch !== undefined && o.pitchEnd !== undefined ? o.pitchEnd - o.pitch : 0;
       const glideTarget = Math.max(0, Math.min(2, lane + Math.sign(glide)));
       const sideOk = (x: number) => (thumb === 0 ? x <= 1 : x >= 1);
-      if (d !== 'normal' && measured && Math.abs(glide) >= 1.5 && holdLen >= 0.6 && glideTarget !== lane && sideOk(glideTarget)) {
+      // segurar e ARRASTAR para outra casa (curva). Extremo: a partir de 0,55 s; Difícil: 0,7 s.
+      const curveMin = d === 'extreme' ? 0.55 : 0.7;
+      const glideMin = d === 'extreme' ? 1.0 : 1.5;
+      if (d !== 'normal' && measured && Math.abs(glide) >= glideMin && holdLen >= curveMin && glideTarget !== lane && sideOk(glideTarget)) {
+        // a voz subiu/desceu segurando a vogal: a nota longa desliza junto, para o lado da melodia
         const m0 = b + (n.e - b) * 0.35, m1 = b + (n.e - b) * 0.75;
         n.p = [[round6(m0), lane], [round6(m1), glideTarget]];
         x1 = glideTarget;
-      } else if (d !== 'normal' && holdLen >= 1.0 && hash01(t, 2) < P.curveRate) {
+        curve = [0.35, 0.75];
+      } else if (d !== 'normal' && holdLen >= curveMin && hash01(t, 2) < P.curveRate) {
         // curva para a pista vizinha, sem cruzar o lado do outro polegar
         const target = lane === 1 ? (thumb === 0 ? 0 : 2) : 1;
-        const m0 = b + (n.e - b) * 0.3, m1 = b + (n.e - b) * 0.7;
-        n.p = [[round6(m0), lane], [round6(m1), target]];
-        x1 = target;
+        if (d === 'extreme' && holdLen >= 1.4 && hash01(t, 11) < 0.45) {
+          // nota bem longa no Extremo: vai e volta (zigue-zague), no ritmo da batida
+          const f = (k: number) => round6(b + (n.e! - b) * k);
+          n.p = [[f(0.2), lane], [f(0.4), target], [f(0.6), target], [f(0.8), lane]];
+          zig = target;
+          curve = [0.2, 0.4];
+        } else {
+          const m0 = b + (n.e - b) * 0.3, m1 = b + (n.e - b) * 0.7;
+          n.p = [[round6(m0), lane], [round6(m1), target]];
+          x1 = target;
+          curve = [0.3, 0.7];
+        }
       }
       if (next - (t + holdLen) >= 0.3 && hash01(t, 3) < P.endFlickRate) n.d = d === 'normal' ? 'up' : x1 === 0 ? 'right' : x1 === 2 ? 'left' : 'up';
     } else {
@@ -583,8 +600,11 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     const th = thumbs[thumb];
     th.busy = holdLen > 0 ? t + holdLen : t;
     th.kind = n.k;
-    th.hold = holdLen > 0 ? { t, end: t + holdLen, x0: lane, x1, m0: t + holdLen * 0.3, m1: t + holdLen * 0.7 } : null;
-    for (const L of new Set([lane, x1])) laneFree[L] = Math.max(laneFree[L], t + holdLen + (holdLen > 0 ? 0.12 : 0));
+    // zigue-zague: para o outro polegar, a nota longa ocupa a pista do meio do caminho até o fim (conservador)
+    th.hold = holdLen > 0
+      ? { t, end: t + holdLen, x0: lane, x1: zig >= 0 ? zig : x1, m0: t + holdLen * curve[0], m1: t + holdLen * curve[1] }
+      : null;
+    for (const L of new Set([lane, x1, ...(zig >= 0 ? [zig] : [])])) laneFree[L] = Math.max(laneFree[L], t + holdLen + (holdLen > 0 ? 0.12 : 0));
     // tecla dupla (um polegar em cada lado) nos acentos fortes
     // (referência medida: 25–51% das notas em duplas nas músicas pesadas, quase sempre em pistas vizinhas e, nos
     // refrões, duas setas na mesma direção)
