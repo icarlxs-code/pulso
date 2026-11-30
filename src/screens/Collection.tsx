@@ -6,6 +6,7 @@ import { medalCounts, songLock, totalStars } from '../data/progression';
 import { DIFFICULTIES } from '../game/engine/types';
 import { Button, EmptyState, MedalBadge, ScreenHeader, Stars } from '../ui/components';
 import { Icon } from '../ui/icons';
+import { ProcessingTag } from '../ui/Processing';
 
 type Filter = 'all' | 'open' | 'locked' | 'new' | 'done';
 type Sort = 'default' | 'title' | 'bpm' | 'best';
@@ -147,6 +148,7 @@ export function Collection() {
                     </span>
                   </span>
                   <span className="song-row__side">
+                    <ProcessingTag song={s} />
                     {isNew && <span className="tag-new">NOVA</span>}
                     <Stars value={bestStars(s)} size={13} />
                     <MedalBadge medal={medal} />

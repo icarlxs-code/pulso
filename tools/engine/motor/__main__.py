@@ -27,10 +27,13 @@ def empacotar() -> None:
                    cwd=RAIZ, check=True, capture_output=True)
 
 
-def processar(audio: str, saida: str, ident: str, separador: str = 'auto') -> dict:
+def processar(audio: str, saida: str, ident: str, separador: str = 'auto', etapa=None) -> dict:
+    """`etapa(nome, duracao_s, em_cache)`: avisa em que parte está (o app mostra a porcentagem)."""
+    etapa = etapa or (lambda *a: None)
     os.makedirs(saida, exist_ok=True)
     t0 = time.time()
     x = decodificar(audio)
+    dur = x.shape[1] / 44100
     chave = impressao(audio)
     faixas = None
     nome_sep = None
@@ -40,10 +43,12 @@ def processar(audio: str, saida: str, ident: str, separador: str = 'auto') -> di
         if faixas is not None:
             nome_sep = nome
             break
+    etapa('separando', dur, faixas is not None)
     if faixas is None:
         faixas, nome_sep = separar(x, separador if separador in ('demucs', 'mdx') else 'auto')
         cache.salvar(f'{chave}-{nome_sep}', faixas)
     t1 = time.time()
+    etapa('analisando', dur, False)
     n = min(x.shape[1], *(v.shape[1] for v in faixas.values()))
     an = analisar({k: v[:, :n] for k, v in faixas.items()}, x[:, :n])
     an['versao'] = VERSAO
@@ -59,6 +64,7 @@ def processar(audio: str, saida: str, ident: str, separador: str = 'auto') -> di
     with open(p, 'w') as f:
         json.dump(an, f)
     t2 = time.time()
+    etapa('gerando', dur, False)
     if not os.path.exists(GERAR):
         empacotar()
     r = subprocess.run(['node', GERAR, audio, p, saida, ident], cwd=RAIZ, check=True, capture_output=True, text=True)

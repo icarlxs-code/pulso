@@ -9,6 +9,7 @@ import { DIFFICULTIES, type Difficulty } from '../game/engine/types';
 import { formatScore } from '../game/render/Playfield';
 import { Button, DifficultyBadge, EmptyState, MedalBadge, ScreenHeader, Stars } from '../ui/components';
 import { Icon } from '../ui/icons';
+import { SongProgress } from '../ui/Processing';
 
 function fmtTime(s: number): string {
   const m = Math.floor(s / 60);
@@ -24,7 +25,6 @@ export function SongScreen({ songId }: { songId: string }) {
       'normal')
     : 'normal';
   const [diff, setDiff] = useState<Difficulty>(firstOpen);
-  const voice = useApp((s) => s.voice[songId]);
   // música ainda sem a voz separada (enviada de outro aparelho, envio interrompido): separa aqui, agora
   const noVoice = !!song?.local && !chartsHaveVoice(song.local.charts as never);
   useEffect(() => {
@@ -148,16 +148,7 @@ export function SongScreen({ songId }: { songId: string }) {
       )}
 
       <div style={{ flex: 1 }} />
-      {voice && (
-        <div className="voice-progress" role="status">
-          <div className="pbar" aria-hidden="true">
-            <div className="pbar__fill" style={{ width: `${Math.round(voice.p * 100)}%` }} />
-          </div>
-          <span className="prose">
-            {voice.stage} {Math.round(voice.p * 100)}% — as notas longas da voz entram sozinhas quando terminar.
-          </span>
-        </div>
-      )}
+      {song.local && <SongProgress song={song} />}
       <Button
         block
         className="btn--hero"

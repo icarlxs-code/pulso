@@ -6,6 +6,7 @@ import { difficultyLock, levelFromXp, songLock, totalStars } from '../data/progr
 import { DIFFICULTIES, type Difficulty } from '../game/engine/types';
 import { Button, DifficultyBadge, EmptyState, ProgressBar, Stars } from '../ui/components';
 import { Icon } from '../ui/icons';
+import { ProcessingPanel } from '../ui/Processing';
 
 const SEL_KEY = 'pulso.home.sel';
 
@@ -279,6 +280,8 @@ export function Home() {
           <Icon name="wifiOff" size={18} /> Sem conexão. Músicas já abertas continuam disponíveis.
         </p>
       )}
+
+      <ProcessingPanel />
 
       <section className="hub-song" aria-live="polite" key={`t-${song.id}`}>
         <h1 className="hub-song__title">{song.title}</h1>

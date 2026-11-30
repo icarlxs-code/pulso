@@ -14,7 +14,9 @@
    A tela que sai vai embora rápido (desliza um pouco, desfoca e some em 0,2 s); a que chega entra logo atrás,
    deslizando do lado certo. Quase não há instante com as duas visíveis: nada fica encavalado. */
 .screen {
-  animation: hq-in-fwd 0.36s var(--ease-soft) 0.11s both;
+  /* "backwards": depois da entrada a tela fica sem transform; com "both" o transform final prendia a barra de
+     baixo (position: fixed) ao fim do conteúdo, e no iPhone grande ela sumia embaixo da página */
+  animation: hq-in-fwd 0.36s var(--ease-soft) 0.11s backwards;
 }
 .screen-host.is-back .screen {
   animation-name: hq-in-back;

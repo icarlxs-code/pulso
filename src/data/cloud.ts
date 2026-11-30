@@ -24,6 +24,13 @@ function publicUrl(path: string): string {
   return sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
+/** Só o andamento do processamento de cada música (consulta leve, para atualizar a tela ao vivo). */
+export async function listProcessing(): Promise<Map<string, SongMeta['processamento']>> {
+  const { data, error } = await sb.from('songs').select('id, processamento:meta->processamento').limit(500);
+  if (error) throw error;
+  return new Map((data as { id: string; processamento: SongMeta['processamento'] | null }[]).map((r) => [r.id, r.processamento ?? undefined]));
+}
+
 /** Lista as músicas publicadas na nuvem, já no formato usado pelo catálogo. */
 export async function listRemoteSongs(): Promise<SongMeta[]> {
   const { data, error } = await sb

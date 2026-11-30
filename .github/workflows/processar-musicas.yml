@@ -26,7 +26,7 @@ jobs:
         id: fila
         working-directory: tools/engine
         run: |
-          n=$(python3 -c "from motor.nuvem import pendentes; print(pendentes())")
+          n=$(python3 -c "from motor.nuvem import pendentes; print(pendentes(True))")
           echo "pendentes: $n"
           echo "n=$n" >> "$GITHUB_OUTPUT"
       - if: steps.fila.outputs.n != '0'

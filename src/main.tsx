@@ -87,3 +87,19 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
       .catch(() => undefined);
   });
 }
+
+// App instalado na tela inicial: mede a altura real da tela (a barra de status translúcida faz o "100%" ficar
+// menor e o "100lvh" do iOS 26 ficar maior que a tela, escondendo a barra de baixo)
+function medirTela(): void {
+  const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone;
+  if (!standalone) return;
+  const retrato = matchMedia('(orientation: portrait)').matches;
+  const tela = retrato ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  const h = Math.min(tela, Math.max(window.innerHeight, document.documentElement.clientHeight, window.visualViewport?.height ?? 0) || tela);
+  // innerHeight pode vir sem a barra de status: fica com a tela inteira se a diferença for só essa faixa
+  const alvo = tela - h <= 70 ? tela : h;
+  document.documentElement.style.setProperty('--app-h', `${alvo}px`);
+}
+medirTela();
+window.addEventListener('resize', medirTela);
+window.addEventListener('orientationchange', () => setTimeout(medirTela, 300));

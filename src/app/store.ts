@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { forgetCharts, type SongMeta } from '../data/catalog';
 import { dedupeSongs, sameSong } from '../data/dedupe';
-import { deleteRemoteSong, listRemoteSongs, publishSong, updateRemoteCharts } from '../data/cloud';
+import { deleteRemoteSong, listProcessing, listRemoteSongs, publishSong, updateRemoteCharts } from '../data/cloud';
 import { chartIsStale, GENERATOR_VERSION } from '../analysis/version';
 import { currentRoute, onRouteChange } from './nav';
 import type { RawChart } from '../game/engine/chart';
@@ -112,6 +112,7 @@ export async function boot(): Promise<void> {
   };
   document.addEventListener('visibilitychange', refreshIfIdle);
   window.setInterval(refreshIfIdle, 120_000);
+  startProcessingWatch();
   window.addEventListener('online', () => setState({ online: true }));
   window.addEventListener('offline', () => setState({ online: false }));
   setState({ status: 'ready' });
@@ -615,4 +616,93 @@ export async function resetAll(): Promise<void> {
   await storage.set('profile', profile);
   applyMotionClass(false);
   setState({ profile, settings, progress });
+}
+
+// ------------------------------------------------------------------ andamento ao vivo (servidor e aparelho)
+
+/** Os charts já são do motor atual (servidor ou aparelho, na versão do gerador deste app) ou corrigidos à mão? */
+export function chartsUpToDate(charts: Record<string, { version?: string } | undefined> | undefined): boolean {
+  const cur = GENERATOR_VERSION.split('.').slice(0, 2).join('.') + '.';
+  const vs = Object.values(charts ?? {}).map((c) => c?.version ?? '');
+  return vs.length > 0 && vs.every((v) => v.includes('+editado') || (v.includes('+motor') && v.startsWith(cur)));
+}
+
+export interface SongStatus {
+  estado: 'pronta' | 'processando' | 'fila' | 'aguardando' | 'erro';
+  /** 0..1 */
+  p: number;
+  texto: string;
+  onde: 'servidor' | 'aparelho' | null;
+}
+
+const ATIVAS = new Set(['baixando', 'separando', 'analisando', 'gerando', 'gravando']);
+
+/** Em que pé está a música: pronta para jogar com tudo atualizado, processando (quanto falta) ou esperando. */
+export function songStatus(song: SongMeta, voice?: { stage: string; p: number }, now = Date.now()): SongStatus {
+  if (voice) return { estado: 'processando', p: voice.p, texto: voice.stage.replace(/…$/, ''), onde: 'aparelho' };
+  const pr = song.processamento;
+  const idade = pr ? now - pr.atualizado : Infinity;
+  const ok = !song.local || chartsUpToDate(song.local.charts as never);
+  // o servidor grava o andamento a cada ~6 s: sem notícia há 3 min, a rodada parou
+  if (pr && ATIVAS.has(pr.etapa) && idade < 180_000) {
+    return { estado: 'processando', p: pr.p, texto: pr.texto + (pr.total && pr.total > 1 ? ` (${pr.posicao} de ${pr.total})` : ''), onde: 'servidor' };
+  }
+  if (ok) return { estado: 'pronta', p: 1, texto: 'Pronta para jogar com tudo atualizado', onde: null };
+  if (pr && (pr.etapa === 'fila' || pr.etapa === 'preparando') && idade < 25 * 60_000) {
+    return {
+      estado: 'fila',
+      p: pr.p,
+      texto: pr.texto + (pr.total && pr.total > 1 ? ` (${pr.posicao} de ${pr.total})` : ''),
+      onde: 'servidor',
+    };
+  }
+  if (pr?.etapa === 'erro' && idade < 30 * 60_000) {
+    return { estado: 'erro', p: 0, texto: 'O servidor falhou nesta música; ele tenta de novo em até 10 minutos', onde: 'servidor' };
+  }
+  return { estado: 'aguardando', p: 0, texto: 'Esperando o servidor (começa em até 10 minutos)', onde: 'servidor' };
+}
+
+let watching = false;
+
+/**
+ * Acompanha o processamento: enquanto alguma música não está pronta, lê o andamento no banco a cada 4 s
+ * (consulta leve, só o andamento); quando o servidor termina uma música, busca os charts novos na hora.
+ * Tudo pronto: confere a cada 30 s (para notar quando o servidor começa). Nunca durante a partida.
+ */
+function startProcessingWatch(): void {
+  if (watching) return;
+  watching = true;
+  let last = 0;
+  let busy = false;
+  const tick = async () => {
+    if (busy || document.hidden || currentRoute().name === 'game' || !state.online) return;
+    const pendente = state.catalog.some((s) => songStatus(s, state.voice[s.id]).estado !== 'pronta');
+    if (!pendente && Date.now() - last < 30_000) return;
+    busy = true;
+    last = Date.now();
+    try {
+      const prs = await listProcessing();
+      let mudou = false;
+      let buscar = false;
+      for (const s of [...allSongs, ...state.catalog]) {
+        if (!prs.has(s.id)) continue;
+        const pr = prs.get(s.id);
+        if (JSON.stringify(pr) !== JSON.stringify(s.processamento)) {
+          s.processamento = pr;
+          mudou = true;
+        }
+        // o servidor terminou: os charts novos já estão no banco
+        if (pr?.etapa === 'pronta' && s.local && !chartsUpToDate(s.local.charts as never)) buscar = true;
+      }
+      if (buscar) await refreshCatalog();
+      else if (mudou) setState({ catalog: state.catalog.map((s) => ({ ...s })) });
+      else setState({ catalog: state.catalog }); // atualiza "há quanto tempo" (rodada parada)
+    } catch {
+      // sem conexão: tenta no próximo ciclo
+    } finally {
+      busy = false;
+    }
+  };
+  window.setInterval(() => void tick(), 4000);
+  void tick();
 }

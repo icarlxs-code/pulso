@@ -4,6 +4,20 @@ import { ChartError, parseChart, validateChart, type RawChart } from '../game/en
 import type { Chart, Difficulty } from '../game/engine/types';
 import type { ThemeColors } from '../game/render/sprites';
 
+export interface Processamento {
+  etapa: 'preparando' | 'fila' | 'baixando' | 'separando' | 'analisando' | 'gerando' | 'gravando' | 'pronta' | 'erro';
+  /** 0..1 */
+  p: number;
+  texto: string;
+  posicao?: number;
+  total?: number;
+  /** Quando o servidor gravou isto (ms). */
+  atualizado: number;
+  motor?: string;
+  versao?: string;
+  motivo?: string;
+}
+
 export interface SongMeta {
   id: string;
   title: string;
@@ -25,6 +39,8 @@ export interface SongMeta {
   /** Estilo e instrumentos identificados pelo motor no servidor (modelo treinado + faixas separadas). */
   estilo?: { id: string; nome: string; confianca: number; segundo?: string };
   instrumentos?: string[];
+  /** Andamento do processamento no servidor (gravado pelo motor enquanto refaz a música). */
+  processamento?: Processamento;
   /** Música enviada pelo jogador: tudo fica no aparelho. */
   local?: { audioUrl: string; coverUrl: string; charts: Record<Difficulty, RawChart> };
 }
