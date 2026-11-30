@@ -612,6 +612,13 @@ export class GameController {
     const rect = () => this.canvas.getBoundingClientRect();
     return {
       chart: this.chart,
+      /** Troca o chart antes de começar (robô de toques com padrões sintéticos). Só em "tocar para começar". */
+      useChart: (raw: RawChart) => {
+        if (this.phase !== 'ready') return false;
+        this.chart = parseChart(raw);
+        this.renderer.prewarm(new GameSession(this.chart));
+        return true;
+      },
       songTime: () => this.audio.songTime(),
       /** Posição na tela (px do cliente) do centro de uma pista na zona de acerto. */
       laneClientX: (laneX: number) => {
