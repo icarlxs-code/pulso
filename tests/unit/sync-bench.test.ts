@@ -70,10 +70,12 @@ describe('banco de sincronização (faixas sintetizadas com gabarito)', () => {
       expect(on.p95AbsMs).toBeLessThan(10);
       expect(Math.abs(on.medianMs)).toBeLessThan(1);
       expect(Math.abs(on.driftMsPerMin)).toBeLessThan(5);
-      expect(noteVsOnset.precision).toBe(1);
+      // a tecla vai para a grade da música (até 45 ms do ataque detectado): o que vale é cair no instante
+      // VERDADEIRO do som; contra o ataque detectado (que tem o próprio erro) quase todas continuam coincidindo
+      expect(noteVsOnset.precision).toBeGreaterThan(0.9);
       expect(kN ? kOk / kN : 0).toBeGreaterThan(0.85);
-      expect(noteVsTruth.precision).toBeGreaterThan(0.93);
-      expect(noteVsTruth.p95AbsMs).toBeLessThan(10);
+      expect(noteVsTruth.precision).toBeGreaterThan(0.97);
+      expect(noteVsTruth.p95AbsMs).toBeLessThan(5);
       // período (andamento) sempre correto; a fase só é exigida onde a métrica não é ambígua
       if (!tr.tempoVaries) expect(Math.abs(medianIbi(beats) / medianIbi(tr.allBeats) - 1)).toBeLessThan(0.01);
       if (id !== 'sincope') {

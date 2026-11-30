@@ -67,8 +67,8 @@ export const PROFILES: Record<Difficulty, Profile> = {
       lv(0.5, 1.5, 0.42, [1], 0.05, 0),
       lv(0.55, 1.72, 0.4, [1], 0.06, 0),
       lv(0.6, 1.95, 0.36, [1, 2], 0.07, 0),
-      lv(0.65, 2.25, 0.33, [1, 2], 0.08, 0.02),
-      lv(0.7, 2.55, 0.3, [1, 2], 0.09, 0.03),
+      lv(0.65, 2.25, 0.33, [1, 2], 0.08, 0.04),
+      lv(0.7, 2.55, 0.3, [1, 2], 0.09, 0.05),
     ],
     threshold: 0.2,
     laneGap: 0.5,
@@ -80,11 +80,11 @@ export const PROFILES: Record<Difficulty, Profile> = {
   },
   hard: {
     levels: [
-      lv(0.55, 2.85, 0.22, [1, 2], 0.08, 0.03),
-      lv(0.6, 3.3, 0.2, [1, 2], 0.1, 0.04),
-      lv(0.65, 3.75, 0.19, [1, 2, 3], 0.11, 0.05),
-      lv(0.7, 4.2, 0.18, [1, 2, 4, 3], 0.12, 0.07),
-      lv(0.75, 4.65, 0.17, [1, 2, 4, 3], 0.14, 0.08),
+      lv(0.55, 2.85, 0.22, [1, 2], 0.08, 0.06),
+      lv(0.6, 3.3, 0.2, [1, 2], 0.1, 0.08),
+      lv(0.65, 3.75, 0.19, [1, 2, 3], 0.11, 0.1),
+      lv(0.7, 4.2, 0.18, [1, 2, 4, 3], 0.12, 0.13),
+      lv(0.75, 4.65, 0.17, [1, 2, 4, 3], 0.14, 0.16),
     ],
     threshold: 0.12,
     laneGap: 0.2,
@@ -96,11 +96,11 @@ export const PROFILES: Record<Difficulty, Profile> = {
   },
   extreme: {
     levels: [
-      lv(0.8, 5.4, 0.12, [1, 2, 4, 3], 0.1, 0.06),
-      lv(0.85, 6.3, 0.11, [1, 2, 4, 3], 0.12, 0.08),
-      lv(0.9, 7.2, 0.1, [1, 2, 4, 3], 0.14, 0.1),
-      lv(0.95, 8.1, 0.095, [1, 2, 4, 3], 0.16, 0.12),
-      lv(1.0, 9.0, 0.09, [1, 2, 4, 3], 0.18, 0.14),
+      lv(0.8, 5.4, 0.12, [1, 2, 4, 3], 0.1, 0.14),
+      lv(0.85, 6.3, 0.11, [1, 2, 4, 3], 0.12, 0.18),
+      lv(0.9, 7.2, 0.1, [1, 2, 4, 3], 0.14, 0.22),
+      lv(0.95, 8.1, 0.095, [1, 2, 4, 3], 0.16, 0.26),
+      lv(1.0, 9.0, 0.09, [1, 2, 4, 3], 0.18, 0.3),
     ],
     threshold: 0.05,
     laneGap: 0.165,
@@ -126,6 +126,9 @@ function hash01(t: number, salt: number): number {
 const GRID_W: Record<number, number> = { 1: 0.5, 2: 0.32, 4: 0.12, 3: 0.12, 8: 0, 0: -0.3 };
 /** A voz conduz: fração mínima da força do compasso vinda da voz e bônus das sílabas (ajustável nos testes). */
 export const VOZ = { share: 0.2, bonus: 0.8 };
+
+/** Até quantos segundos um ataque é puxado para a grade da música (ver snapBeat). */
+export const SNAP_S = 0.045;
 
 /** Características de cada ataque para o motor de decisão aprendido (mesma ordem dos pesos). */
 export const FEATURES = [
@@ -203,6 +206,21 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
   const P = { ...P0, laneGap: Math.max(P0.laneGap, blockGap) };
   const tempo = a.tempo ?? { offset: a.offset, bpm: a.bpm, beatsPerBar: 4, changes: [] };
   const beatOf = (t: number) => timeToBeat(tempo, t);
+  /**
+   * Instante da tecla na grade da música (semicolcheia, ou tercina quando o ataque está claramente nela). O ataque
+   * medido tem erro de alguns ms e o músico, de 10–20 ms; os charts profissionais põem a tecla na subdivisão do
+   * compasso, que é o que o ouvido marca. Medido contra o chart de referência (Duality, Extremo): desvio mediano
+   * dos pares 26 → 10 ms. Ataque longe da grade (mais de 45 ms: rubato, ao vivo) fica onde está.
+   */
+  const snapBeat = (t: number): number => {
+    const b = beatOf(t);
+    const db = beatOf(t + 0.05) - beatOf(t - 0.05);
+    const spb = db > 1e-6 ? 0.1 / db : 0.5;
+    const q4 = Math.round(b * 4) / 4;
+    const q3 = Math.round(b * 3) / 3;
+    const q = Math.abs(b - q3) < Math.abs(b - q4) * 0.5 ? q3 : q4;
+    return Math.abs(q - b) * spb <= SNAP_S ? q : b;
+  };
   const start = Math.max(a.firstSound + 0.3, 1.8);
   const end = chooseEnd(a);
   const beats = a.beats?.length ? a.beats : [];
@@ -493,12 +511,12 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
       }
     }
     if (lane < 0 || thumb === null) continue;
-    const b = round6(beatOf(t));
+    const b = round6(snapBeat(t));
     const n: RawNote = { b, l: lane as 0 | 1 | 2, k: 'tap' };
     let x1 = lane;
     if (holdLen > 0) {
       n.k = 'hold';
-      n.e = round6(beatOf(t + holdLen));
+      n.e = round6(snapBeat(t + holdLen));
       // a voz deslizou durante a nota segurada (sobe/desce 1,5 semitom ou mais): a nota longa faz a curva para
       // a pista do lado para onde a melodia foi, como o dedo acompanhando a voz
       const glide = o.pitch !== undefined && o.pitchEnd !== undefined ? o.pitchEnd - o.pitch : 0;
@@ -539,13 +557,24 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     th.hold = holdLen > 0 ? { t, end: t + holdLen, x0: lane, x1, m0: t + holdLen * 0.3, m1: t + holdLen * 0.7 } : null;
     for (const L of new Set([lane, x1])) laneFree[L] = Math.max(laneFree[L], t + holdLen + (holdLen > 0 ? 0.12 : 0));
     // tecla dupla (um polegar em cada lado) nos acentos fortes
-    if (lvl.double > 0 && n.k !== 'hold' && o.strength > 0.6 && (o.grid === 1 || o.kind === 'cymbal' || (o.bands & 5) === 5) && hash01(t, 6) < lvl.double * 3) {
+    // (referência medida: 25–51% das notas em duplas nas músicas pesadas, quase sempre em pistas vizinhas e, nos
+    // refrões, duas setas na mesma direção)
+    const heavy = o.grid === 1 || o.kind === 'cymbal' || o.kind === 'kick' || o.kind === 'snare' || (o.bands & 5) === 5;
+    if (lvl.double > 0 && n.k !== 'hold' && o.strength > 0.5 && heavy && hash01(t, 6) < lvl.double * 2.5) {
       const other = (1 - thumb) as 0 | 1;
-      const lanes2 = lane === 1 ? [other === 0 ? 0 : 2] : [lane === 0 ? 2 : 0, 1];
+      const near = hash01(t, 7) < 0.7;
+      const lanes2 = lane === 1 ? [other === 0 ? 0 : 2] : lane === 0 ? (near ? [1, 2] : [2, 1]) : near ? [1, 0] : [0, 1];
       for (const L2 of lanes2) {
         if (L2 === lane || t - laneFree[L2] < P.laneGap) continue;
         if (other === 0 ? L2 > lane : L2 < lane) continue;
         if (!thumbCan(other, L2, t, t)) continue;
+        // refrão (fase 3 em diante) no Difícil/Extremo: a dupla vira duas setas na mesma direção, como na referência
+        // (→→ nas pistas da esquerda, ←← nas da direita, ↑↑ abertas) — o par "balança" de um lado para o outro
+        if (d !== 'normal' && stageOf(t) >= 2 && n.k === 'tap' && hash01(t, 8) < 0.6) {
+          const lo = Math.min(lane, L2), hi = Math.max(lane, L2);
+          n.k = 'swipe';
+          n.d = hi - lo === 2 || hash01(t, 9) < 0.25 ? 'up' : lo === 0 ? 'right' : 'left';
+        }
         notes.push({ b, l: L2 as 0 | 1 | 2, k: n.k, d: n.k === 'swipe' ? n.d : undefined });
         thumbs[other].busy = t;
         thumbs[other].kind = n.k;
@@ -559,7 +588,7 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     lastT = t;
   }
   const stageLanes = [1, 0, 2, 1, 1] as const;
-  stageTimes.forEach((t, i) => notes.push({ b: round6(beatOf(t)), l: stageLanes[i % 5], k: 'stage' }));
+  stageTimes.forEach((t, i) => notes.push({ b: round6(snapBeat(t)), l: stageLanes[i % 5], k: 'stage' }));
   const raw: RawChart = {
     format: 1,
     song: songId,

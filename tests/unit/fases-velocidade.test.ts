@@ -42,7 +42,7 @@ describe('gerador de notas', () => {
     expect(chartIsStale(undefined)).toBe(true);
     expect(chartIsStale(`${GENERATOR_VERSION}+a2.1.0`)).toBe(false);
   });
-  it('determinístico e cada tecla no instante de um ataque real do áudio', () => {
+  it('determinístico e cada tecla num ataque real do áudio (na grade da música, até 45 ms dele)', () => {
     const c1 = generateChart(a, 'extreme', 'x');
     const c2 = generateChart(a, 'extreme', 'x');
     expect(JSON.stringify(c1)).toBe(JSON.stringify(c2));
@@ -51,7 +51,7 @@ describe('gerador de notas', () => {
     for (const n of c.notes) {
       if (n.kind === 'stage') continue;
       const d = Math.min(...on.map((t) => Math.abs(t - n.t)));
-      expect(d * 1000).toBeLessThan(1);
+      expect(d * 1000).toBeLessThan(46);
     }
   });
   it('Extremo > Difícil > Normal em quantidade de teclas', () => {
