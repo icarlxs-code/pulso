@@ -75,8 +75,9 @@ export class AudioEngine {
       this.ctx = new Ctor({ latencyHint: 'interactive' });
       this.master = this.ctx.createGain();
       this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 256;
-      this.analyser.smoothingTimeConstant = 0.6;
+      // resolução de ~21 Hz (graves separados de verdade) e pouca suavização (o espectro anda com a música)
+      this.analyser.fftSize = 2048;
+      this.analyser.smoothingTimeConstant = 0.3;
       this.freq = new Uint8Array(this.analyser.frequencyBinCount);
       this.buses = {
         music: this.ctx.createGain(),
@@ -259,6 +260,52 @@ export class AudioEngine {
     return this.songTime(valid ? eventTimeStamp : performance.now());
   }
 
+  private specHist: { t: number; v: Float32Array }[] = [];
+  private specBins: Float32Array = new Float32Array(0);
+
+  /**
+   * Espectro de verdade (0..1) em `out.length` faixas de 40 Hz a 12 kHz em escala logarítmica, ATRASADO pela
+   * latência de saída do aparelho: o analisador "ouve" o som antes de ele sair no alto-falante; aqui a barra
+   * sobe no instante em que o jogador ouve.
+   */
+  spectrum(out: Float32Array): Float32Array {
+    const ctx = this.ctx;
+    if (!ctx || !this.playing) {
+      for (let i = 0; i < out.length; i++) out[i] *= 0.85;
+      return out;
+    }
+    this.analyser.getByteFrequencyData(this.freq);
+    const n = this.freq.length;
+    const nb = out.length;
+    if (this.specBins.length !== nb + 1) {
+      this.specBins = new Float32Array(nb + 1);
+      const hzPerBin = ctx.sampleRate / 2 / n;
+      for (let i = 0; i <= nb; i++) this.specBins[i] = Math.min(n - 1, Math.max(1, (40 * Math.pow(12000 / 40, i / nb)) / hzPerBin));
+    }
+    const v = new Float32Array(nb);
+    for (let b = 0; b < nb; b++) {
+      const a = Math.floor(this.specBins[b]), z = Math.max(a + 1, Math.ceil(this.specBins[b + 1]));
+      let m = 0;
+      for (let i = a; i < z; i++) m = Math.max(m, this.freq[i]);
+      // agudos têm menos energia: compensa um pouco para as barras de fora também dançarem
+      v[b] = Math.min(1, (m / 255) * (1 + 0.6 * (b / nb)));
+    }
+    const now = ctx.currentTime;
+    this.specHist.push({ t: now, v });
+    const lat = Math.max(0, now - this.outputCtxTime());
+    // o quadro que está saindo no alto-falante agora foi analisado `lat` segundos atrás
+    let pick = this.specHist[0];
+    for (const h of this.specHist) if (h.t <= now - lat) pick = h;
+    while (this.specHist.length > 2 && this.specHist[1].t <= now - lat) this.specHist.shift();
+    if (this.specHist.length > 120) this.specHist.splice(0, this.specHist.length - 120);
+    for (let i = 0; i < nb; i++) {
+      const x = pick.v[i];
+      // sobe na hora, desce macio
+      out[i] = x > out[i] ? x : out[i] + (x - out[i]) * 0.35;
+    }
+    return out;
+  }
+
   /** Energia (0..1) em 4 faixas de frequência, para o equalizador visual. */
   bands(out: Float32Array): Float32Array {
     if (!this.ctx || !this.playing) {
@@ -267,7 +314,8 @@ export class AudioEngine {
     }
     this.analyser.getByteFrequencyData(this.freq);
     const n = this.freq.length;
-    const edges = [1, 4, 12, 32, Math.min(n, 72)];
+    const sc = n / 128;
+    const edges = [1, 4, 12, 32, 72].map((e) => Math.min(n, Math.max(1, Math.round(e * sc))));
     for (let b = 0; b < out.length && b < 4; b++) {
       let s = 0;
       for (let i = edges[b]; i < edges[b + 1]; i++) s += this.freq[i];

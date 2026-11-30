@@ -738,6 +738,9 @@ export class GameSession {
   revive(): void {
     if (!this.failed) return;
     this.failed = false;
+    // continuar depois do erro: a sequência recomeça do zero (o fogo e o multiplicador precisam ser
+    // reconquistados; a tela volta "morna")
+    this.tracker.streak = 0;
     const note = this.failNote;
     this.failNote = null;
     const idx = note ? this.chart.notes.indexOf(note) : -1;

@@ -3,6 +3,7 @@
 import { color, field, font, toneColor } from '../../design/tokens';
 import { holdXAt } from '../engine/chart';
 import { ScrollMap } from '../engine/scroll';
+import { timeToBeat } from '../engine/timing';
 import { FireSystem, type FireGeometry } from './fire';
 import type { GameEvent, GameSession } from '../engine/session';
 import type { HoldNote, Judgment, Lane, SwipeDir } from '../engine/types';
@@ -84,6 +85,8 @@ export class Playfield {
   private flareT0 = -1e9;
   private holdingLanes = new Set<number>();
   private bands = new Float32Array(4);
+  /** Espectro real da música (graves perto do disco, agudos para fora), já no tempo do alto-falante. */
+  readonly spectrum = new Float32Array(22);
   private lastNow = 0;
   private completeT0 = -1;
   private cover: HTMLImageElement | null = null;
@@ -109,6 +112,8 @@ export class Playfield {
   /** As chamas estão sendo desenhadas em WebGL (pós-processamento ligado)? Senão vão no Canvas 2D. */
   glFire = false;
   private lastPump = 0;
+  /** Pulso da batida (1 na batida, cai rápido), sempre ativo durante a música: o disco e o espectro batem junto. */
+  private beatPump = 0;
   private stageFlashT0 = -1e9;
   /** Explosão de marco de sequência (×2…×5). */
   private burst: { t0: number; mult: number; color: string } | null = null;
@@ -430,6 +435,13 @@ export class Playfield {
     const dt = Math.min(0.05, Math.max(0, now - this.lastNow));
     this.lastNow = now;
     if (bands) this.bands.set(bands);
+    if (session && mode === 'playing') {
+      // batida pelo mapa de tempo da música (o mesmo das teclas): pulso forte no tempo 1, menor nos outros
+      const b = timeToBeat(session.chart.tempo, t);
+      const ph = b - Math.floor(b);
+      const strong = ((Math.floor(b) % 4) + 4) % 4 === 0 ? 1 : 0.6;
+      this.beatPump = b < 0 ? 0 : strong * Math.exp(-ph * 7);
+    } else this.beatPump *= 0.9;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     // febre e fogo: sobem rápido com a sequência, esfriam devagar quando ela cai (ver stepHeat)
     const hs = { heat: this.heat, fire: this.fire, chill: this.chill };
@@ -1418,24 +1430,38 @@ export class Playfield {
     this.ctx.fillRect(0, 0, this.W, this.H);
   }
 
-  private drawHud(h: HudState, t: number, s: GameSession | null, now: number): void {
+  private drawHud(h: HudState, _t: number, s: GameSession | null, now: number): void {
     const ctx = this.ctx;
     const cx = this.cx;
     const cy = this.H * field.scoreCenterY;
     const R = this.fieldW * field.scoreRadiusW;
-    // visualizador lateral
-    const e = this.bands[1] * 0.6 + this.bands[2] * 0.4;
-    ctx.fillStyle = hexA('#ffffff', 0.5);
+    // visualizador lateral: espectro de verdade da música (graves junto do disco, agudos para fora), cada
+    // barra sobe no instante em que o som sai; na batida as barras acendem um pouco mais
+    const sp = this.spectrum;
+    const beat = this.beatPump;
     for (let k = 0; k < 22; k++) {
-      const hh = 2 + (this.settings.reduceMotion ? 2 : (e * 10 + 2) * (0.5 + 0.5 * Math.sin(t * 13 + k * 1.7)));
+      const v = this.settings.reduceMotion ? 0.15 : sp[k];
+      const hh = 2 + v * v * R * 0.62;
+      ctx.fillStyle = hexA('#ffffff', 0.38 + 0.4 * v + 0.15 * beat);
       const xl = cx - R - 10 - k * 6;
       const xr = cx + R + 10 + k * 6;
       if (xl > 0) ctx.fillRect(xl, cy - hh / 2, 2, hh);
       if (xr < this.W) ctx.fillRect(xr, cy - hh / 2, 2, hh);
     }
-    // aro
+    // aro: o disco "bate" com a música (cresce um pouco e solta uma onda de luz na batida)
+    const bp = this.settings.reduceMotion ? 0 : this.beatPump;
+    if (bp > 0.05) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * (1.04 + 0.16 * (1 - bp)), 0, Math.PI * 2);
+      ctx.strokeStyle = hexA(this.theme.glow, 0.5 * bp * (0.4 + 0.6 * Math.max(this.heat, 0.3)));
+      ctx.lineWidth = 2 + 4 * bp;
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.arc(cx, cy, R * (1 + 0.025 * bp), 0, Math.PI * 2);
     if (!this.ringGrad) {
       const ring = ctx.createLinearGradient(cx, cy - R, cx, cy + R);
       // aro branco grosso, como nas referências

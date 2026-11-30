@@ -386,8 +386,8 @@ export class GameController {
     // dedos da tentativa anterior saem; os que estiverem na tela entram quando a música voltar
     this.session.suspend();
     this.session.revive();
-    // tira o ERROU da tela: a partida continua normal; o fogo que sobrou esfria aos poucos
-    this.renderer.resetEffects(true);
+    // tira o ERROU da tela: a partida continua morna (fogo e brilho apagados; a sequência recomeça)
+    this.renderer.resetEffects(false);
     this.completeSfx = false;
     this.input.setEnabled(false);
     this.audio.setMusicFade(1);
@@ -544,6 +544,7 @@ export class GameController {
     // aparelho do jogador: o toque "certinho" virava cedo demais)
     const drawT = t;
     this.renderer.glFire = !!this.fx && this.fxOn;
+    this.audio.spectrum(this.renderer.spectrum);
     this.renderer.draw(drawT, now, s, mode, hud, this.audio.bands(this.bands));
     if (this.fx && this.fxOn) {
       try {
