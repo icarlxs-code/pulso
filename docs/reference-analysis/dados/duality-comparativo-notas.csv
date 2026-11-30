@@ -1,0 +1,376 @@
+instante_s,regiao,pista,tipo,direcao,duracao_s,simultanea,evento_musical_coincidente,confianca_tipo
+5.850,esquerda (referência),0,longa,,2.68,sim,baixo+guitarra/outros+voz,0.89
+5.850,esquerda (referência),2,longa,,2.05,sim,baixo+guitarra/outros+voz,0.89
+8.550,esquerda (referência),2,longa,,1.23,não,chimbal+voz,0.0
+8.950,esquerda (referência),1,seta,downRight,,não,guitarra/outros+voz,0.7
+9.583,esquerda (referência),0,toque,,,não,guitarra/outros+voz,0.9
+10.617,esquerda (referência),1,toque,,,sim,baixo+bumbo+guitarra/outros,0.9
+10.617,esquerda (referência),2,toque,,,sim,baixo+bumbo+guitarra/outros,0.89
+11.017,esquerda (referência),0,longa,,0.80,sim,chimbal+guitarra/outros,0.89
+11.017,esquerda (referência),2,toque,,,sim,chimbal+guitarra/outros,0.9
+11.417,esquerda (referência),2,toque,,,não,caixa+voz,0.89
+11.850,esquerda (referência),1,toque,,,não,voz,0.9
+12.250,esquerda (referência),2,longa,,1.83,sim,voz,0.9
+12.283,esquerda (referência),0,seta,upRight,,sim,guitarra/outros,0.04
+12.417,esquerda (referência),0,longa,,1.83,não,voz,0.42
+15.150,esquerda (referência),2,longa,,1.20,não,voz,0.87
+15.583,esquerda (referência),1,seta,downRight,,não,baixo+guitarra/outros,0.71
+16.217,esquerda (referência),0,toque,,,não,(nenhum a ±30 ms),0.89
+17.250,esquerda (referência),1,toque,,,sim,baixo+guitarra/outros,0.87
+17.250,esquerda (referência),2,toque,,,sim,baixo+guitarra/outros,0.89
+17.650,esquerda (referência),0,longa,,0.70,sim,baixo+chimbal+prato+voz,0.89
+17.650,esquerda (referência),2,toque,,,sim,baixo+chimbal+prato+voz,0.89
+18.050,esquerda (referência),2,toque,,,não,(nenhum a ±30 ms),0.89
+18.450,esquerda (referência),1,toque,,,não,(nenhum a ±30 ms),0.9
+18.883,esquerda (referência),1,toque,,,sim,bumbo,0.9
+18.883,esquerda (referência),2,longa,,2.07,sim,bumbo,0.89
+19.083,esquerda (referência),0,toque,,,não,(nenhum a ±30 ms),0.89
+19.483,esquerda (referência),1,toque,,,não,baixo,0.89
+19.717,esquerda (referência),0,toque,,,não,(nenhum a ±30 ms),0.87
+19.917,esquerda (referência),1,toque,,,não,caixa,0.9
+20.117,esquerda (referência),0,toque,,,não,(nenhum a ±30 ms),0.9
+20.317,esquerda (referência),1,toque,,,não,(nenhum a ±30 ms),0.89
+20.517,esquerda (referência),0,toque,,,não,(nenhum a ±30 ms),0.87
+20.950,esquerda (referência),1,toque,,,não,bumbo,0.89
+21.150,esquerda (referência),0,toque,,,não,(nenhum a ±30 ms),0.89
+21.283,esquerda (referência),0,toque,,,não,guitarra/outros+voz,0.89
+21.583,esquerda (referência),0,toque,,,sim,baixo+caixa+voz,0.89
+21.583,esquerda (referência),1,toque,,,sim,baixo+caixa+voz,0.89
+21.783,esquerda (referência),2,toque,,,não,voz,0.89
+21.983,esquerda (referência),1,toque,,,não,baixo,0.9
+22.183,esquerda (referência),0,toque,,,sim,(nenhum a ±30 ms),0.89
+22.183,esquerda (referência),2,longa,,0.43,sim,(nenhum a ±30 ms),0.89
+22.417,esquerda (referência),1,toque,,,não,(nenhum a ±30 ms),0.9
+22.617,esquerda (referência),0,toque,,,não,baixo+caixa,0.89
+22.817,esquerda (referência),1,toque,,,não,voz,0.9
+23.017,esquerda (referência),2,toque,,,não,baixo+voz,0.76
+23.150,esquerda (referência),2,longa,,0.27,não,voz,0.05
+23.217,esquerda (referência),1,toque,,,não,baixo,0.9
+23.417,esquerda (referência),0,toque,,,não,voz,0.89
+23.617,esquerda (referência),1,toque,,,não,(nenhum a ±30 ms),0.9
+23.850,esquerda (referência),0,toque,,,sim,baixo+voz,0.89
+23.850,esquerda (referência),2,toque,,,sim,baixo+voz,0.89
+24.050,esquerda (referência),1,toque,,,não,voz,0.9
+24.250,esquerda (referência),0,toque,,,sim,(nenhum a ±30 ms),0.87
+24.250,esquerda (referência),2,toque,,,sim,(nenhum a ±30 ms),0.87
+24.650,esquerda (referência),0,toque,,,sim,(nenhum a ±30 ms),0.87
+24.683,esquerda (referência),2,toque,,,sim,(nenhum a ±30 ms),0.87
+24.883,esquerda (referência),1,toque,,,não,voz,0.89
+25.083,esquerda (referência),0,toque,,,sim,voz,0.9
+25.083,esquerda (referência),2,toque,,,sim,voz,0.9
+25.283,esquerda (referência),1,toque,,,não,chimbal,0.9
+25.417,esquerda (referência),1,toque,,,não,(nenhum a ±30 ms),0.9
+25.483,esquerda (referência),0,toque,,,sim,voz,0.87
+25.483,esquerda (referência),2,longa,,2.07,sim,voz,0.89
+25.717,esquerda (referência),1,toque,,,não,prato+voz,0.9
+26.117,esquerda (referência),0,toque,,,não,(nenhum a ±30 ms),0.89
+26.317,esquerda (referência),1,toque,,,não,guitarra/outros,0.9
+26.517,esquerda (referência),0,toque,,,não,(nenhum a ±30 ms),0.89
+26.750,esquerda (referência),1,toque,,,não,(nenhum a ±30 ms),0.9
+26.950,esquerda (referência),0,toque,,,não,voz,0.9
+27.150,esquerda (referência),1,toque,,,não,voz,0.9
+27.283,esquerda (referência),1,toque,,,não,guitarra/outros,0.9
+27.350,esquerda (referência),0,toque,,,não,voz,0.89
+27.583,esquerda (referência),1,toque,,,não,baixo,0.9
+27.783,esquerda (referência),0,toque,,,não,baixo,0.9
+27.983,esquerda (referência),1,toque,,,não,(nenhum a ±30 ms),0.9
+28.117,esquerda (referência),1,toque,,,não,(nenhum a ±30 ms),0.9
+28.183,esquerda (referência),0,toque,,,não,(nenhum a ±30 ms),0.89
+28.417,esquerda (referência),1,toque,,,sim,voz,0.87
+28.417,esquerda (referência),2,toque,,,sim,voz,0.87
+28.583,esquerda (referência),0,toque,,,não,voz,0.89
+28.783,esquerda (referência),1,toque,,,sim,voz,0.87
+28.783,esquerda (referência),2,longa,,0.20,sim,voz,0.89
+29.017,esquerda (referência),0,toque,,,não,baixo,0.89
+29.217,esquerda (referência),1,toque,,,não,guitarra/outros,0.9
+29.417,esquerda (referência),0,toque,,,sim,(nenhum a ±30 ms),0.9
+29.417,esquerda (referência),2,toque,,,sim,(nenhum a ±30 ms),0.89
+29.550,esquerda (referência),0,toque,,,não,caixa+chimbal,0.9
+29.650,esquerda (referência),1,seta,up,,não,voz,0.12
+29.783,esquerda (referência),1,longa,,0.40,não,(nenhum a ±30 ms),0.54
+30.983,esquerda (referência),0,toque,,,não,baixo,0.9
+31.117,esquerda (referência),0,toque,,,sim,(nenhum a ±30 ms),0.9
+31.117,esquerda (referência),2,toque,,,sim,(nenhum a ±30 ms),0.89
+31.217,esquerda (referência),1,seta,up,,não,baixo,0.22
+31.650,esquerda (referência),1,toque,,,sim,guitarra/outros,0.9
+31.650,esquerda (referência),2,toque,,,sim,guitarra/outros,0.89
+32.050,esquerda (referência),1,toque,,,não,(nenhum a ±30 ms),0.9
+32.583,esquerda (referência),0,seta,right,,sim,baixo+bumbo,0.33
+32.583,esquerda (referência),1,seta,right,,sim,baixo+bumbo,0.54
+32.683,esquerda (referência),0,seta,right,,sim,voz,0.33
+32.683,esquerda (referência),1,toque,,,sim,voz,0.9
+32.883,esquerda (referência),2,seta,left,,não,voz,0.18
+33.183,esquerda (referência),0,seta,right,,sim,guitarra/outros,0.24
+33.183,esquerda (referência),1,toque,,,sim,guitarra/outros,0.79
+33.317,esquerda (referência),0,seta,right,,sim,(nenhum a ±30 ms),0.24
+33.317,esquerda (referência),1,seta,right,,sim,(nenhum a ±30 ms),0.08
+33.617,esquerda (referência),0,seta,right,,sim,guitarra/outros,0.16
+33.617,esquerda (referência),2,toque,,,sim,guitarra/outros,0.89
+33.817,esquerda (referência),1,seta,down,,não,(nenhum a ±30 ms),0.79
+34.017,esquerda (referência),2,seta,left,,não,(nenhum a ±30 ms),0.17
+34.417,esquerda (referência),0,toque,,,sim,caixa,0.87
+34.417,esquerda (referência),2,toque,,,sim,caixa,0.9
+34.617,esquerda (referência),1,toque,,,não,baixo+guitarra/outros+voz,0.75
+34.750,esquerda (referência),0,seta,right,,sim,(nenhum a ±30 ms),0.32
+34.750,esquerda (referência),1,toque,,,sim,(nenhum a ±30 ms),0.65
+34.950,esquerda (referência),1,seta,left,,sim,guitarra/outros,0.44
+34.950,esquerda (referência),2,seta,right,,sim,guitarra/outros,0.08
+35.250,esquerda (referência),0,seta,right,,sim,baixo+caixa+guitarra/outros,0.18
+35.250,esquerda (referência),1,seta,right,,sim,baixo+caixa+guitarra/outros,0.52
+35.883,esquerda (referência),0,toque,,,sim,baixo,0.89
+35.883,esquerda (referência),1,seta,up,,sim,baixo,0.34
+36.083,esquerda (referência),2,seta,up,,não,prato,0.24
+36.217,esquerda (referência),1,seta,up,,não,guitarra/outros,0.34
+36.283,esquerda (referência),0,toque,,,não,baixo,0.9
+36.483,esquerda (referência),1,seta,left,,sim,(nenhum a ±30 ms),0.53
+36.483,esquerda (referência),2,seta,left,,sim,(nenhum a ±30 ms),0.34
+36.617,esquerda (referência),1,toque,,,sim,(nenhum a ±30 ms),0.65
+36.617,esquerda (referência),2,seta,left,,sim,(nenhum a ±30 ms),0.34
+36.917,esquerda (referência),0,seta,downRight,,sim,caixa,0.29
+36.917,esquerda (referência),2,seta,upLeft,,sim,caixa,0.53
+37.550,esquerda (referência),0,seta,right,,sim,(nenhum a ±30 ms),0.26
+37.550,esquerda (referência),1,seta,right,,sim,(nenhum a ±30 ms),0.52
+37.650,esquerda (referência),0,seta,right,,sim,baixo,0.26
+37.650,esquerda (referência),1,toque,,,sim,baixo,0.9
+37.850,esquerda (referência),2,seta,left,,não,baixo+guitarra/outros,0.3
+38.150,esquerda (referência),0,seta,right,,sim,baixo,0.17
+38.150,esquerda (referência),1,seta,right,,sim,baixo,0.4
+38.583,esquerda (referência),0,seta,right,,sim,caixa+guitarra/outros,0.28
+38.583,esquerda (referência),2,toque,,,sim,caixa+guitarra/outros,0.89
+38.783,esquerda (referência),1,seta,down,,não,caixa,0.84
+38.983,esquerda (referência),2,seta,left,,não,chimbal,0.12
+39.417,esquerda (referência),0,seta,right,,sim,guitarra/outros,0.22
+39.417,esquerda (referência),2,toque,,,sim,guitarra/outros,0.89
+39.517,esquerda (referência),2,toque,,,não,(nenhum a ±30 ms),0.89
+39.583,esquerda (referência),1,toque,,,não,baixo,0.77
+39.717,esquerda (referência),0,seta,right,,sim,(nenhum a ±30 ms),0.22
+39.717,esquerda (referência),1,seta,right,,sim,(nenhum a ±30 ms),0.01
+39.917,esquerda (referência),1,seta,left,,sim,baixo+caixa,0.52
+39.917,esquerda (referência),2,seta,left,,sim,baixo+caixa,0.35
+40.017,esquerda (referência),1,toque,,,sim,(nenhum a ±30 ms),0.72
+40.017,esquerda (referência),2,seta,left,,sim,(nenhum a ±30 ms),0.35
+40.217,esquerda (referência),0,seta,right,,sim,guitarra/outros,0.18
+40.217,esquerda (referência),1,seta,right,,sim,guitarra/outros,0.4
+40.850,esquerda (referência),0,toque,,,sim,(nenhum a ±30 ms),0.89
+40.850,esquerda (referência),1,seta,up,,sim,(nenhum a ±30 ms),0.4
+41.050,esquerda (referência),2,seta,up,,não,prato,0.31
+41.183,esquerda (referência),1,seta,up,,sim,baixo,0.4
+41.183,esquerda (referência),2,seta,up,,sim,baixo,0.31
+41.250,esquerda (referência),0,toque,,,não,guitarra/outros,0.9
+41.450,esquerda (referência),1,seta,left,,sim,baixo+caixa+guitarra/outros,0.49
+41.450,esquerda (referência),2,seta,left,,sim,baixo+caixa+guitarra/outros,0.14
+41.583,esquerda (referência),1,seta,right,,sim,(nenhum a ±30 ms),0.26
+41.583,esquerda (referência),2,seta,left,,sim,(nenhum a ±30 ms),0.14
+41.883,esquerda (referência),0,seta,upRight,,sim,caixa,0.53
+41.883,esquerda (referência),2,seta,downLeft,,sim,caixa,0.38
+42.483,esquerda (referência),0,seta,right,,sim,baixo+guitarra/outros,0.5
+42.517,esquerda (referência),1,seta,right,,sim,baixo,0.43
+42.617,esquerda (referência),0,seta,right,,sim,guitarra/outros,0.61
+42.617,esquerda (referência),1,toque,,,sim,guitarra/outros,0.9
+42.817,esquerda (referência),2,seta,left,,não,guitarra/outros,0.3
+43.117,esquerda (referência),0,seta,right,,sim,baixo+guitarra/outros,0.05
+43.117,esquerda (referência),1,seta,right,,sim,baixo+guitarra/outros,0.37
+43.550,esquerda (referência),0,seta,right,,sim,chimbal,0.43
+43.550,esquerda (referência),2,toque,,,sim,chimbal,0.89
+43.750,esquerda (referência),1,seta,down,,não,caixa+guitarra/outros,0.81
+43.950,esquerda (referência),2,seta,left,,não,caixa,0.39
+44.350,esquerda (referência),0,toque,,,sim,caixa,0.9
+44.350,esquerda (referência),2,toque,,,sim,caixa,0.9
+44.483,esquerda (referência),2,toque,,,não,baixo,0.9
+44.583,esquerda (referência),1,seta,right,,não,(nenhum a ±30 ms),0.51
+44.683,esquerda (referência),0,seta,right,,sim,guitarra/outros,0.58
+44.683,esquerda (referência),1,toque,,,sim,guitarra/outros,0.72
+44.883,esquerda (referência),1,seta,left,,sim,baixo+caixa+guitarra/outros,0.52
+44.883,esquerda (referência),2,seta,left,,sim,baixo+caixa+guitarra/outros,0.39
+45.183,esquerda (referência),0,seta,right,,sim,baixo+bumbo+guitarra/outros,0.34
+45.183,esquerda (referência),1,seta,right,,sim,baixo+bumbo+guitarra/outros,0.37
+45.817,esquerda (referência),0,toque,,,sim,(nenhum a ±30 ms),0.9
+45.817,esquerda (referência),1,seta,up,,sim,(nenhum a ±30 ms),0.4
+46.017,esquerda (referência),2,seta,up,,não,prato,0.27
+46.217,esquerda (referência),0,toque,,,não,(nenhum a ±30 ms),0.89
+46.417,esquerda (referência),1,seta,left,,sim,baixo,0.45
+46.417,esquerda (referência),2,seta,left,,sim,baixo,0.08
+46.550,esquerda (referência),1,seta,right,,sim,(nenhum a ±30 ms),0.26
+46.550,esquerda (referência),2,seta,left,,sim,(nenhum a ±30 ms),0.08
+46.850,esquerda (referência),0,seta,downRight,,sim,bumbo,0.21
+46.850,esquerda (referência),2,seta,upLeft,,sim,bumbo,0.51
+47.450,esquerda (referência),0,seta,right,,sim,baixo,0.23
+47.450,esquerda (referência),1,toque,,,sim,baixo,0.75
+47.583,esquerda (referência),0,seta,right,,sim,guitarra/outros,0.23
+47.583,esquerda (referência),1,toque,,,sim,guitarra/outros,0.9
+47.783,esquerda (referência),2,seta,left,,não,baixo,0.05
+48.083,esquerda (referência),0,seta,right,,sim,baixo+guitarra/outros,0.36
+48.083,esquerda (referência),1,seta,right,,sim,baixo+guitarra/outros,0.4
+48.283,esquerda (referência),2,toque,,,não,caixa,0.87
+48.350,esquerda (referência),1,toque,,,não,bumbo,0.9
+48.417,esquerda (referência),0,toque,,,não,guitarra/outros,0.9
+48.550,esquerda (referência),0,toque,,,não,(nenhum a ±30 ms),0.9
+4.957,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.93
+5.391,direita (HIQUESTAR),2,toque,,,não,(nenhum a ±30 ms),0.83
+5.607,direita (HIQUESTAR),1,longa,,1.17,não,(nenhum a ±30 ms),0.68
+7.174,direita (HIQUESTAR),0,seta,left,,não,(nenhum a ±30 ms),0.0
+7.507,direita (HIQUESTAR),0,toque,,,não,baixo+guitarra/outros+voz,0.9
+7.824,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.9
+8.041,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.9
+8.257,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.9
+8.474,direita (HIQUESTAR),0,seta,right,,não,(nenhum a ±30 ms),0.0
+8.691,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.93
+8.924,direita (HIQUESTAR),2,toque,,,não,bumbo+guitarra/outros,0.93
+9.124,direita (HIQUESTAR),1,toque,,,não,baixo,0.93
+9.357,direita (HIQUESTAR),2,toque,,,não,baixo,0.9
+9.574,direita (HIQUESTAR),1,toque,,,não,guitarra/outros+voz,0.93
+9.791,direita (HIQUESTAR),0,seta,left,,não,caixa+voz,0.0
+10.224,direita (HIQUESTAR),2,toque,,,não,caixa+guitarra/outros,0.93
+10.441,direita (HIQUESTAR),0,seta,left,,não,guitarra/outros,0.0
+10.657,direita (HIQUESTAR),1,toque,,,não,baixo+bumbo+voz,0.93
+10.874,direita (HIQUESTAR),2,toque,,,não,voz,0.93
+11.091,direita (HIQUESTAR),1,toque,,,não,chimbal+voz,0.9
+11.307,direita (HIQUESTAR),2,toque,,,não,(nenhum a ±30 ms),0.93
+11.624,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.93
+12.174,direita (HIQUESTAR),2,toque,,,não,bumbo,0.9
+12.391,direita (HIQUESTAR),1,toque,,,não,voz,0.9
+12.607,direita (HIQUESTAR),2,toque,,,não,voz,0.9
+12.907,direita (HIQUESTAR),1,toque,,,não,baixo,0.9
+13.024,direita (HIQUESTAR),1,toque,,,sim,caixa,0.9
+13.057,direita (HIQUESTAR),2,toque,,,sim,guitarra/outros+prato,0.9
+13.257,direita (HIQUESTAR),1,toque,,,não,voz,0.9
+13.474,direita (HIQUESTAR),2,toque,,,não,(nenhum a ±30 ms),0.9
+13.691,direita (HIQUESTAR),1,toque,,,não,baixo,0.93
+14.124,direita (HIQUESTAR),2,toque,,,não,voz,0.9
+14.341,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.93
+14.791,direita (HIQUESTAR),1,toque,,,não,baixo+bumbo,0.9
+15.224,direita (HIQUESTAR),1,toque,,,não,caixa,0.93
+15.457,direita (HIQUESTAR),2,toque,,,não,guitarra/outros,0.93
+15.657,direita (HIQUESTAR),1,longa,,0.22,não,(nenhum a ±30 ms),0.0
+15.891,direita (HIQUESTAR),2,toque,,,não,voz,0.9
+16.341,direita (HIQUESTAR),2,toque,,,não,(nenhum a ±30 ms),0.9
+16.891,direita (HIQUESTAR),0,seta,right,,não,baixo+caixa,0.07
+17.224,direita (HIQUESTAR),0,toque,,,não,baixo+guitarra/outros+voz,0.93
+17.424,direita (HIQUESTAR),1,seta,downRight,,não,voz,0.67
+17.641,direita (HIQUESTAR),2,toque,,,não,baixo+chimbal+voz,0.9
+17.824,direita (HIQUESTAR),1,toque,,,não,caixa,0.93
+17.957,direita (HIQUESTAR),2,toque,,,não,baixo+chimbal,0.9
+18.174,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.9
+18.724,direita (HIQUESTAR),1,seta,left,,não,guitarra/outros,0.04
+19.057,direita (HIQUESTAR),0,seta,left,,não,baixo,0.0
+19.174,direita (HIQUESTAR),1,toque,,,não,baixo+guitarra/outros,0.9
+19.407,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.93
+19.524,direita (HIQUESTAR),1,?,,,não,caixa,0.0
+19.857,direita (HIQUESTAR),1,seta,down,,não,(nenhum a ±30 ms),0.27
+20.274,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.9
+20.391,direita (HIQUESTAR),1,toque,,,não,voz,0.9
+20.707,direita (HIQUESTAR),1,toque,,,não,baixo+guitarra/outros,0.93
+20.924,direita (HIQUESTAR),0,toque,,,sim,(nenhum a ±30 ms),0.9
+20.924,direita (HIQUESTAR),2,toque,,,sim,(nenhum a ±30 ms),0.9
+21.257,direita (HIQUESTAR),1,toque,,,não,guitarra/outros+voz,0.9
+21.374,direita (HIQUESTAR),2,seta,left,,não,caixa,0.0
+21.591,direita (HIQUESTAR),1,toque,,,não,baixo+caixa+voz,0.9
+21.807,direita (HIQUESTAR),0,seta,down,,não,voz,0.23
+22.024,direita (HIQUESTAR),1,toque,,,não,baixo,0.93
+22.357,direita (HIQUESTAR),1,toque,,,não,voz,0.9
+22.691,direita (HIQUESTAR),0,toque,,,não,guitarra/outros,0.93
+23.024,direita (HIQUESTAR),1,toque,,,não,baixo+voz,0.9
+23.241,direita (HIQUESTAR),2,toque,,,não,baixo+bumbo,0.93
+23.541,direita (HIQUESTAR),1,toque,,,não,guitarra/outros,0.9
+23.774,direita (HIQUESTAR),2,toque,,,não,guitarra/outros,0.9
+23.874,direita (HIQUESTAR),1,toque,,,não,baixo+voz,0.9
+24.207,direita (HIQUESTAR),0,toque,,,não,baixo+guitarra/outros,0.93
+24.324,direita (HIQUESTAR),1,toque,,,não,chimbal+voz,0.9
+24.757,direita (HIQUESTAR),1,toque,,,não,voz,0.93
+24.974,direita (HIQUESTAR),2,toque,,,não,guitarra/outros,0.9
+25.091,direita (HIQUESTAR),1,toque,,,não,voz,0.93
+25.307,direita (HIQUESTAR),2,toque,,,não,chimbal,0.9
+25.824,direita (HIQUESTAR),0,toque,,,não,guitarra/outros+voz,0.93
+25.957,direita (HIQUESTAR),2,toque,,,não,(nenhum a ±30 ms),0.93
+26.174,direita (HIQUESTAR),1,toque,,,não,baixo,0.9
+26.391,direita (HIQUESTAR),2,seta,upRight,,não,(nenhum a ±30 ms),0.67
+26.607,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.93
+26.824,direita (HIQUESTAR),0,toque,,,não,baixo,0.9
+27.141,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.93
+27.341,direita (HIQUESTAR),1,seta,downRight,,não,voz,0.63
+27.591,direita (HIQUESTAR),0,toque,,,não,baixo+voz,0.9
+27.691,direita (HIQUESTAR),1,toque,,,não,voz,0.93
+27.974,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.77
+28.257,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.93
+28.507,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.9
+28.807,direita (HIQUESTAR),1,toque,,,não,bumbo+voz,0.93
+29.024,direita (HIQUESTAR),2,toque,,,não,(nenhum a ±30 ms),0.93
+29.241,direita (HIQUESTAR),0,toque,,,não,guitarra/outros,0.9
+29.474,direita (HIQUESTAR),1,toque,,,não,voz,0.9
+29.924,direita (HIQUESTAR),0,toque,,,não,caixa,0.9
+30.141,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.9
+30.341,direita (HIQUESTAR),0,toque,,,não,guitarra/outros,0.9
+30.557,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.93
+30.774,direita (HIQUESTAR),0,seta,downLeft,,não,(nenhum a ±30 ms),0.62
+30.991,direita (HIQUESTAR),1,seta,upRight,,não,baixo,0.66
+31.207,direita (HIQUESTAR),2,toque,,,não,guitarra/outros,0.9
+31.424,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.9
+31.624,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.9
+31.841,direita (HIQUESTAR),1,longa,,0.23,não,(nenhum a ±30 ms),0.77
+32.057,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.9
+32.474,direita (HIQUESTAR),0,seta,up,,não,baixo+voz,0.65
+32.624,direita (HIQUESTAR),2,seta,upRight,,não,(nenhum a ±30 ms),0.65
+32.791,direita (HIQUESTAR),1,seta,upLeft,,não,(nenhum a ±30 ms),0.63
+33.007,direita (HIQUESTAR),2,toque,,,não,(nenhum a ±30 ms),0.9
+33.124,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.93
+33.324,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.93
+33.541,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.93
+33.691,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.93
+33.924,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.93
+34.174,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.9
+34.357,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.93
+34.574,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.93
+34.807,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.94
+35.241,direita (HIQUESTAR),0,toque,,,sim,baixo+caixa+guitarra/outros,0.9
+35.241,direita (HIQUESTAR),2,toque,,,sim,baixo+caixa+guitarra/outros,0.9
+35.424,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.93
+35.741,direita (HIQUESTAR),1,toque,,,não,baixo,0.9
+36.057,direita (HIQUESTAR),0,toque,,,sim,prato,0.9
+36.057,direita (HIQUESTAR),2,toque,,,sim,prato,0.9
+36.307,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.93
+36.491,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.9
+36.674,direita (HIQUESTAR),1,longa,,0.22,não,(nenhum a ±30 ms),0.83
+36.907,direita (HIQUESTAR),0,toque,,,não,caixa,0.9
+37.307,direita (HIQUESTAR),2,toque,,,sim,baixo+caixa,0.9
+37.324,direita (HIQUESTAR),0,toque,,,sim,baixo+caixa,0.9
+37.741,direita (HIQUESTAR),1,longa,,0.32,não,chimbal,0.7
+38.157,direita (HIQUESTAR),2,toque,,,não,baixo,0.9
+38.591,direita (HIQUESTAR),2,toque,,,não,caixa+guitarra/outros,0.93
+38.974,direita (HIQUESTAR),1,seta,upLeft,,não,chimbal,0.63
+39.441,direita (HIQUESTAR),1,toque,,,não,guitarra/outros,0.93
+39.674,direita (HIQUESTAR),2,toque,,,não,(nenhum a ±30 ms),0.71
+39.891,direita (HIQUESTAR),1,toque,,,não,baixo+caixa,0.93
+40.307,direita (HIQUESTAR),1,seta,up,,não,baixo,0.0
+40.791,direita (HIQUESTAR),2,toque,,,não,baixo,0.93
+41.091,direita (HIQUESTAR),2,toque,,,sim,baixo,0.9
+41.107,direita (HIQUESTAR),0,toque,,,sim,baixo,0.9
+41.541,direita (HIQUESTAR),0,toque,,,sim,(nenhum a ±30 ms),0.9
+41.541,direita (HIQUESTAR),2,toque,,,sim,(nenhum a ±30 ms),0.9
+41.941,direita (HIQUESTAR),2,toque,,,não,(nenhum a ±30 ms),0.93
+42.141,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.9
+42.691,direita (HIQUESTAR),0,longa,,0.37,não,baixo+prato,0.81
+43.191,direita (HIQUESTAR),1,toque,,,não,guitarra/outros,0.93
+43.424,direita (HIQUESTAR),2,toque,,,não,(nenhum a ±30 ms),0.9
+43.607,direita (HIQUESTAR),1,toque,,,não,guitarra/outros,0.93
+43.791,direita (HIQUESTAR),2,toque,,,não,(nenhum a ±30 ms),0.93
+44.024,direita (HIQUESTAR),0,toque,,,sim,baixo+guitarra/outros,0.9
+44.024,direita (HIQUESTAR),1,seta,left,,sim,baixo+guitarra/outros,0.0
+44.457,direita (HIQUESTAR),2,toque,,,não,baixo,0.93
+44.691,direita (HIQUESTAR),0,toque,,,não,guitarra/outros,0.9
+44.907,direita (HIQUESTAR),1,toque,,,não,guitarra/outros,0.9
+45.341,direita (HIQUESTAR),0,toque,,,sim,(nenhum a ±30 ms),0.9
+45.341,direita (HIQUESTAR),2,toque,,,sim,(nenhum a ±30 ms),0.9
+45.524,direita (HIQUESTAR),1,longa,,0.23,não,(nenhum a ±30 ms),0.93
+45.874,direita (HIQUESTAR),2,toque,,,não,baixo,0.93
+46.107,direita (HIQUESTAR),1,toque,,,não,(nenhum a ±30 ms),0.93
+46.341,direita (HIQUESTAR),2,toque,,,não,(nenhum a ±30 ms),0.9
+46.624,direita (HIQUESTAR),1,seta,upLeft,,não,(nenhum a ±30 ms),0.66
+46.774,direita (HIQUESTAR),2,seta,downRight,,não,(nenhum a ±30 ms),0.66
+47.091,direita (HIQUESTAR),0,toque,,,não,(nenhum a ±30 ms),0.9
+47.207,direita (HIQUESTAR),2,toque,,,não,caixa,0.9
+47.441,direita (HIQUESTAR),0,toque,,,não,baixo,0.93
+47.691,direita (HIQUESTAR),2,seta,downRight,,não,caixa,0.66
+47.841,direita (HIQUESTAR),0,toque,,,não,guitarra/outros,0.93
+48.041,direita (HIQUESTAR),2,seta,up,,não,(nenhum a ±30 ms),0.0
+48.274,direita (HIQUESTAR),0,toque,,,não,caixa,0.9
+48.474,direita (HIQUESTAR),1,toque,,,não,caixa,0.93
