@@ -75,6 +75,9 @@ matriz de multitoque (`tests/unit/multitoque-matriz.test.ts`, `tools/qa/robo-mat
 | Jogador humano simulado (8 perfis × 5 músicas × 3 níveis, jitter até 70 ms) | sem erro falso | sem erro falso (com as regras estritas) |
 | Testes de unidade | 178 | 223, todos passando |
 
+**Nuvem:** as 33 músicas foram reprocessadas com o gerador 5.2 e o motor 1.3 e conferidas lendo de volta (33
+GRAVADO, 0 falhas). O processamento automático de 30 em 30 minutos já está disparando sozinho no GitHub.
+
 ## 11. Métricas temporais
 
 - **Sincronia do motor (faixas sintéticas com gabarito):** 100% das teclas no instante verdadeiro; erro médio
