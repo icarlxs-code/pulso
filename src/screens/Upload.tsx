@@ -361,7 +361,7 @@ export function Upload() {
       <p className="prose">
         Escolha uma música do seu aparelho. O HIQUESTAR escuta a bateria, o baixo, a voz e a melodia, encontra cada
         batida e cria as notas nas três dificuldades. Sons esticados e falsetes viram notas longas. A música entra na
-        coleção do jogo e, em até 30 minutos, o servidor separa voz e instrumentos e refaz as notas.
+        coleção do jogo e, em poucos minutos (até ~20), o servidor separa voz e instrumentos e refaz as notas (vogais esticadas viram notas longas).
       </p>
       <label className={`pick${busy ? ' is-busy' : ''}`}>
         <input
@@ -416,7 +416,7 @@ export function Upload() {
             <span><i style={{ background: FAMILY_COLOR.baixo }} /> Baixo</span>
           </div>
           <p className="prose upload__hint" style={{ margin: 0 }}>
-            No aparelho a análise já separa bateria, baixo e melodia. Em até 30 minutos o servidor separa a voz do cantor
+            No aparelho a análise já separa bateria, baixo e melodia. Em poucos minutos (até ~20) o servidor separa a voz do cantor
             de cada instrumento (voz, bateria, baixo, guitarra/teclado), identifica o estilo e refaz as notas seguindo cada
             sílaba cantada.
           </p>

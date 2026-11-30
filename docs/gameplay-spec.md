@@ -21,7 +21,7 @@ Valores **efetivamente usados no código** (`src/game/engine/rules.ts`). Origem 
 |---|---|---|
 | Toque | tocar | 1 |
 | Swipe (8 direções) | deslizar na direção (60° de tolerância nas retas, 45° nas diagonais [APK]) | 1 |
-| Hold | segurar do início ao fim | 2 (cabeça + fim) + batidas intermediárias |
+| Hold | segurar do início ao fim (vogal esticada do cantor, "aaaaa", vira UMA nota longa do começo ao fim da vogal) | 2 (cabeça + fim) + batidas intermediárias |
 | Hold curvo | segurar **arrastando junto com o caminho** (tolerância de 0,6 pista; ficar fora do caminho além da folga = ERROU) [D] | idem |
 | Hold com swipe final | segurar e deslizar no fim | idem; **só segurar e soltar sem deslizar = ERROU** [D] |
 | Nota de fase | tocar; avança a fase (INTRO → FASE 2 → 3 → 4 → FINAL → MÚSICA COMPLETA) [V] | 1 + bônus |

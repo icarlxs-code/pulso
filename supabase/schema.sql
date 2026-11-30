@@ -41,3 +41,15 @@ create policy "arquivos envio" on storage.objects
   for insert to anon, authenticated with check (bucket_id = 'songs');
 create policy "arquivos atualizacao" on storage.objects
   for update to anon, authenticated using (bucket_id = 'songs') with check (bucket_id = 'songs');
+
+-- Exclusão pelo app (botão "Excluir esta música"): apaga a linha e os arquivos de verdade.
+-- Sem estas regras o app ainda funciona: marca a música como excluída no banco (meta.removida) e ela some
+-- da lista de todo mundo; com elas, a linha e os arquivos são apagados.
+drop policy if exists "songs exclusao" on public.songs;
+create policy "songs exclusao" on public.songs
+  for delete to anon, authenticated using (true);
+grant delete on public.songs to anon, authenticated;
+
+drop policy if exists "arquivos exclusao" on storage.objects;
+create policy "arquivos exclusao" on storage.objects
+  for delete to anon, authenticated using (bucket_id = 'songs');

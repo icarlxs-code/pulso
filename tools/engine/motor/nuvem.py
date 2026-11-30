@@ -31,11 +31,22 @@ def precisa(charts: dict) -> bool:
     return not versoes or any(f'+motor{VERSAO}' not in v for v in versoes)
 
 
+def removida(r: dict) -> bool:
+    """Música excluída no app (marcada no banco quando a exclusão de verdade ainda não é permitida)."""
+    return bool((r.get('meta') or {}).get('removida'))
+
+
+def pendentes() -> int:
+    """Quantas músicas esperam o motor (só a biblioteca padrão do Python: roda antes de instalar o pesado)."""
+    rows = json.loads(_req('GET', '/rest/v1/songs?select=id,charts,meta&order=created_at.desc&limit=500'))
+    return sum(1 for r in rows if not removida(r) and precisa(r.get('charts')))
+
+
 def processar_nuvem(limite: int = 20, separador: str = 'auto', gravar: bool = False) -> None:
     from .__main__ import processar
 
     rows = json.loads(_req('GET', '/rest/v1/songs?select=id,charts,audio_path,meta&order=created_at.desc&limit=500'))
-    fila = [r for r in rows if precisa(r.get('charts'))][:limite]
+    fila = [r for r in rows if not removida(r) and precisa(r.get('charts'))][:limite]
     print(f'{len(rows)} músicas na nuvem; {len(fila)} para processar; {"GRAVANDO" if gravar else "simulação (nada é gravado)"}')
     for r in fila:
         ident = r['id']

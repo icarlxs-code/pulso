@@ -1,10 +1,11 @@
 name: Processar músicas (motor de faixas)
 # Separa voz, bateria, baixo e instrumentos (Demucs) das músicas enviadas, analisa cada faixa e grava os charts
-# e a análise de volta na nuvem. Roda a cada 30 minutos e sob demanda (aprovado pelo dono do projeto).
+# e a análise de volta na nuvem. Confere a cada 10 minutos se há música nova (a conferência leva segundos; o
+# motor só é instalado quando há o que processar) e roda sob demanda (aprovado pelo dono do projeto).
 # Cada música é processada uma vez por versão do motor; charts corrigidos à mão (+editado) nunca são trocados.
 on:
   schedule:
-    - cron: '7,37 * * * *'
+    - cron: '3,13,23,33,43,53 * * * *'
   workflow_dispatch:
     inputs:
       limite:
@@ -21,22 +22,35 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Há músicas esperando?
+        id: fila
+        working-directory: tools/engine
+        run: |
+          n=$(python3 -c "from motor.nuvem import pendentes; print(pendentes())")
+          echo "pendentes: $n"
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+      - if: steps.fila.outputs.n != '0'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - uses: actions/setup-python@v5
+      - if: steps.fila.outputs.n != '0'
+        run: npm ci
+      - if: steps.fila.outputs.n != '0'
+        uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: tools/engine/requirements.txt
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: |
+      - if: steps.fila.outputs.n != '0'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - if: steps.fila.outputs.n != '0'
+        run: |
           pip install -r tools/engine/requirements.txt
           pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           pip install demucs==4.0.1 panns-inference==0.1.1 torchlibrosa==0.1.0 matplotlib
-      - uses: actions/cache@v4
+      - if: steps.fila.outputs.n != '0'
+        uses: actions/cache@v4
         with:
           path: |
             ~/.cache/torch
@@ -44,5 +58,6 @@ jobs:
           key: motor-modelos-v1-${{ github.run_id }}
           restore-keys: motor-modelos-v1-
       - name: Processar e gravar
+        if: steps.fila.outputs.n != '0'
         working-directory: tools/engine
         run: python -m motor nuvem --limite ${{ github.event.inputs.limite || '15' }} --gravar

@@ -7,7 +7,7 @@ Tudo com librosa (ISC) + NumPy/SciPy; altura por pYIN.
 """
 import numpy as np
 import librosa
-from scipy.ndimage import maximum_filter1d, uniform_filter1d
+from scipy.ndimage import maximum_filter1d, median_filter, uniform_filter1d
 
 SR_A = 22050       # taxa da análise espectral
 HOP = 256          # ~11,6 ms
@@ -121,6 +121,55 @@ def _amostra(tp: np.ndarray, v: np.ndarray, t0: float, t1: float) -> np.ndarray:
     return v[m]
 
 
+def vogais_longas(y: np.ndarray, tp: np.ndarray, midi: np.ndarray, prob: np.ndarray, minimo: float = 0.55) -> list:
+    """Vogal esticada ("aaaaaa"): voz contínua com o mesmo timbre, sem consoante no meio, por `minimo` s ou mais.
+
+    O detector de sílabas quebrava essas vogais em vários pedaços (o vibrato e as pequenas ondas de volume
+    pareciam ataques novos). Aqui a vogal só termina quando a voz some, quando o timbre muda (consoante ou
+    outra vogal: salto no MFCC) ou quando o volume cai de verdade (menos de 40% do pico recente). Vibrato e
+    deslize de altura não quebram: a nota longa acompanha a voz (e vira curva se ela subir ou descer).
+    Devolve [(inicio, fim, altura_inicio, altura_fim)].
+    """
+    rms = librosa.feature.rms(y=y, frame_length=2048, hop_length=HOP_P)[0]
+    n = min(len(rms), len(tp), len(prob))
+    if n < 10:
+        return []
+    rms = rms[:n]
+    mf = librosa.feature.mfcc(y=y, sr=SR_A, n_mfcc=14, n_fft=2048, hop_length=HOP_P)[1:, :n]
+    mf = mf / (np.linalg.norm(mf, axis=0, keepdims=True) + 1e-9)
+    flux = np.zeros(n)
+    flux[2:] = 1 - np.sum(mf[:, 2:] * mf[:, :-2], axis=0)
+    ref = np.percentile(rms[rms > 0], 95) + 1e-9 if (rms > 0).any() else 1.0
+    m = midi[:n]
+    voz_on = (prob[:n] > 0.25) & (rms > ref * 0.1) & ~np.isnan(m)
+    if voz_on.sum() < 20:
+        return []
+    lim = float(np.percentile(flux[voz_on], 80))
+    out = []
+    i = 0
+    while i < n:
+        if not voz_on[i]:
+            i += 1
+            continue
+        j, ruim, pk, k = i, 0, rms[i], i + 1
+        while k < n:
+            pk = max(pk * 0.995, rms[k])
+            quebra = (not voz_on[k]) or flux[k] > lim or rms[k] < pk * 0.4
+            ruim = ruim + 1 if quebra else 0
+            if ruim >= 2:
+                break
+            if not quebra:
+                j = k
+            k += 1
+        if (j - i) * HOP_P / SR_A >= minimo:
+            seg = m[i:j + 1]
+            seg = median_filter(np.nan_to_num(seg, nan=float(np.nanmedian(seg))), 5)
+            q = max(1, len(seg) // 3)
+            out.append((float(tp[i]), float(tp[j]), float(np.median(seg[:q])), float(np.median(seg[-q:]))))
+        i = max(j, i) + 1
+    return out
+
+
 def voz(y: np.ndarray, y44: np.ndarray, clar: np.ndarray) -> tuple[list, list, dict]:
     rms = _rms(y)
     if rms.max() < 1e-4:
@@ -223,6 +272,22 @@ def voz(y: np.ndarray, y44: np.ndarray, clar: np.ndarray) -> tuple[list, list, d
             if e.get('altura') is not None and e['altura'] >= agudo and e['duracao'] >= 0.35 and e['estabilidade'] >= 0.4:
                 e['sustentada'] = True
                 e['falsete'] = True
+    # vogal esticada ("aaaaaa") = UMA nota longa do começo ao fim: a sílaba que a abre vai até o fim da vogal
+    # e os pedaços que o detector de sílabas criou dentro dela (vibrato, ondas de volume) saem
+    for v0, v1, a0, a1 in vogais_longas(y, tp, midi, prob):
+        dono = None
+        for e in ev:
+            if v0 - 0.3 <= e['t'] <= v0 + 0.12 and (dono is None or abs(e['t'] - v0) < abs(dono['t'] - v0)):
+                dono = e
+        if dono is None:
+            dono = {'t': refinar(y44, v0), 'fonte': 'vocals', 'tipo': 'vocal', 'forca': 0.5, 'confianca': 0.6,
+                    'silaba': True, '_origem': 'vogal'}
+            ev.append(dono)
+        dono.update({'fim': v1, 'duracao': v1 - dono['t'], 'altura': a0, 'alturaFim': a1, 'estabilidade': 1.0,
+                     'sustentada': True, 'vogalLonga': True})
+        dono['confianca'] = max(dono.get('confianca', 0.5), 0.6)
+        ev[:] = [e for e in ev if e is dono or not (dono['t'] + 0.06 < e['t'] < v1 - 0.02)]
+    ev.sort(key=lambda e: e['t'])
     for e in ev:
         e.pop('_origem', None)
     # sequências de sílabas rápidas

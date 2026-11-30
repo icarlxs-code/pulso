@@ -153,8 +153,16 @@ export function SongScreen({ songId }: { songId: string }) {
         Jogar
       </Button>
       {song.local && (
-        <Button variant="ghost" icon="trash" onClick={async () => { await removeUserSong(song.id); back(); }}>
-          Remover esta música do aparelho
+        <Button
+          variant="ghost"
+          icon="trash"
+          onClick={async () => {
+            if (!window.confirm(`Excluir "${song.title}"? Ela sai do banco de dados e some do app (para todos).`)) return;
+            await removeUserSong(song.id);
+            back();
+          }}
+        >
+          Excluir esta música
         </Button>
       )}
       <p className="license">

@@ -81,7 +81,7 @@ export function planThumbs(chart: Chart, rules: ThumbRules = THUMB_RULES): Thumb
  * Remove o que não dá para tocar com dois polegares. Notas de fase nunca saem: se uma delas não cabe,
  * saem as notas vizinhas dela. Devolve os índices (do chart) a remover.
  */
-export function thumbRepair(chart: Chart, rules: ThumbRules = THUMB_RULES): Set<number> {
+export function thumbRepair(chart: Chart, rules: ThumbRules = THUMB_RULES, keep: Set<number> = new Set()): Set<number> {
   const drop = new Set<number>();
   for (let pass = 0; pass < 8; pass++) {
     const sub: Chart = { ...chart, notes: chart.notes.filter((n) => !drop.has(n.index)) };
@@ -89,7 +89,23 @@ export function thumbRepair(chart: Chart, rules: ThumbRules = THUMB_RULES): Set<
     if (!impossible.length) break;
     for (const i of impossible) {
       const n = chart.notes[i];
-      if (n.kind !== 'stage') drop.add(i);
+      if (keep.has(i) && pass < 6) {
+        // nota que tem de ficar (vogal esticada): saem as teclas logo antes dela que ocupavam os polegares
+        const w = 0.12 + 0.08 * pass;
+        let freed = false;
+        for (const m of chart.notes) {
+          if (m.kind !== 'stage' && !keep.has(m.index) && !drop.has(m.index) && m.t >= n.t - w && m.t <= n.t + 0.02 && m !== n) {
+            drop.add(m.index);
+            freed = true;
+          }
+          const mEnd = m.kind === 'hold' ? m.end : m.t;
+          if (m.kind === 'hold' && !keep.has(m.index) && !drop.has(m.index) && m.t < n.t && mEnd > n.t - rules.afterHoldGap) {
+            drop.add(m.index);
+            freed = true;
+          }
+        }
+        if (!freed) drop.add(i);
+      } else if (n.kind !== 'stage') drop.add(i);
       else
         for (const m of chart.notes) {
           const mEnd = m.kind === 'hold' ? m.end : m.t;

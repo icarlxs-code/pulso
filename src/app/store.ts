@@ -1,9 +1,10 @@
 // Estado global do app (perfil, ajustes, progresso, catálogo) com persistência local.
 import { useSyncExternalStore } from 'react';
 import { forgetCharts, type SongMeta } from '../data/catalog';
-import { dedupeSongs } from '../data/dedupe';
-import { listRemoteSongs, publishSong, updateRemoteCharts } from '../data/cloud';
+import { dedupeSongs, sameSong } from '../data/dedupe';
+import { deleteRemoteSong, listRemoteSongs, publishSong, updateRemoteCharts } from '../data/cloud';
 import { chartIsStale, GENERATOR_VERSION } from '../analysis/version';
+import { currentRoute } from './nav';
 import type { RawChart } from '../game/engine/chart';
 import {
   DEFAULT_SETTINGS,
@@ -98,12 +99,24 @@ export async function boot(): Promise<void> {
   applyMotionClass(settings.reduceMotion);
   setState({ storageKind: storage.kind, profile, settings, progress });
   await refreshCatalog();
+  // voltando ao app (ou a cada 2 minutos com ele aberto): busca as músicas de novo, para as que o servidor
+  // acabou de refazer com o motor (vogal esticada etc.) já aparecerem atualizadas; nunca durante a partida
+  let lastRefresh = Date.now();
+  const refreshIfIdle = () => {
+    if (document.hidden || currentRoute().name === 'game' || Date.now() - lastRefresh < 60_000) return;
+    lastRefresh = Date.now();
+    void refreshCatalog();
+  };
+  document.addEventListener('visibilitychange', refreshIfIdle);
+  window.setInterval(refreshIfIdle, 120_000);
   window.addEventListener('online', () => setState({ online: true }));
   window.addEventListener('offline', () => setState({ online: false }));
   setState({ status: 'ready' });
 }
 
 let userSongs: SongMeta[] = [];
+/** Lista completa (com as cópias repetidas da mesma música), antes de tirar as repetidas. */
+let allSongs: SongMeta[] = [];
 let userLoaded = false;
 
 function toMeta(r: UserSongRecord): SongMeta {
@@ -141,9 +154,20 @@ export async function refreshCatalog(): Promise<void> {
       userSongs = [];
     }
   }
+  // exclusões feitas sem conexão: vão para o banco agora (e nunca voltam para a lista)
+  const pending = await pendingDeletes();
+  for (const id of [...pending]) {
+    try {
+      await deleteRemoteSong(id);
+      pending.delete(id);
+    } catch {
+      // continua pendente
+    }
+  }
+  await storage.set(PENDING_DELETES, [...pending]).catch(() => undefined);
   let remote: SongMeta[] = [];
   try {
-    remote = await listRemoteSongs();
+    remote = (await listRemoteSongs()).filter((s) => !pending.has(s.id));
   } catch {
     remote = [];
   }
@@ -154,8 +178,15 @@ export async function refreshCatalog(): Promise<void> {
   // o app mostra só as músicas enviadas na plataforma (nuvem + as deste aparelho ainda não publicadas);
   // as faixas de demonstração que vêm com o app ficam de fora
   // a lista vem da mais nova para a mais antiga; a cópia que fica é a mais antiga (ou a melhor processada)
+  // charts refeitos no servidor desde a última busca: esquece a versão já lida (a partida usa a nova)
+  const ver = (x: SongMeta | undefined) => Object.values(x?.local?.charts ?? {}).map((c) => (c as { version?: string })?.version).join('|');
+  for (const r of remote) {
+    const old = allSongs.find((x) => x.id === r.id);
+    if (old && ver(old) !== ver(r)) forgetCharts(r.id);
+  }
+  allSongs = [...remote, ...userSongs.filter((s) => !remoteIds.has(s.id))];
   setState({
-    catalog: dedupeSongs([...remote, ...userSongs.filter((s) => !remoteIds.has(s.id))].reverse()).reverse(),
+    catalog: dedupeSongs([...allSongs].reverse()).reverse(),
     catalogError: null,
   });
 }
@@ -276,12 +307,44 @@ export async function addUserSong(rec: UserSongRecord): Promise<SongMeta> {
   return meta;
 }
 
-export async function removeUserSong(id: string): Promise<void> {
-  await storage.deleteSong(id);
+const PENDING_DELETES = 'pendingDeletes';
+async function pendingDeletes(): Promise<Set<string>> {
+  return new Set((await storage.get<string[]>(PENDING_DELETES).catch(() => undefined)) ?? []);
+}
+
+/**
+ * Exclui a música: do banco de dados (para todo mundo) e deste aparelho. Sem conexão, o pedido fica guardado e
+ * vai para o banco assim que o app voltar a falar com a nuvem; até lá a música não aparece.
+ */
+export async function removeUserSong(songId: string): Promise<void> {
+  // a mesma música enviada mais de uma vez aparece como uma só: todas as cópias saem juntas (senão outra
+  // cópia voltaria para a lista na próxima abertura)
+  const target = allSongs.find((x) => x.id === songId) ?? state.catalog.find((x) => x.id === songId);
+  const ids = [...new Set([songId, ...(target ? allSongs.filter((x) => sameSong(x, target)).map((x) => x.id) : [])])];
+  const pending = await pendingDeletes();
+  ids.forEach((i) => pending.add(i));
+  await storage.set(PENDING_DELETES, [...pending]).catch(() => undefined);
+  for (const id of ids) {
+    deleteRemoteSong(id)
+      .then(async () => {
+        const p = await pendingDeletes();
+        p.delete(id);
+        await storage.set(PENDING_DELETES, [...p]).catch(() => undefined);
+      })
+      .catch(() => undefined);
+    await removeLocal(id);
+  }
+  allSongs = allSongs.filter((x) => !ids.includes(x.id));
+  setState({ catalog: state.catalog.filter((x) => !ids.includes(x.id)) });
+}
+
+async function removeLocal(id: string): Promise<void> {
+  await storage.deleteSong(id).catch(() => undefined);
+  await storage.set(`charts:${id}`, undefined).catch(() => undefined);
+  userRecords = userRecords.filter((r) => r.id !== id);
   const s = userSongs.find((x) => x.id === id);
   if (s?.local) URL.revokeObjectURL(s.local.audioUrl);
   userSongs = userSongs.filter((x) => x.id !== id);
-  setState({ catalog: state.catalog.filter((x) => x.id !== id) });
 }
 
 function applyMotionClass(on: boolean): void {

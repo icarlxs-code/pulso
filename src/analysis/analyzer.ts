@@ -47,6 +47,8 @@ export interface Onset {
   pitchEnd?: number;
   /** Som sustentado de verdade (vogal segurada, nota longa estável): vira nota longa até `end`. */
   held?: boolean;
+  /** Vogal esticada da voz ("aaaaaa"): sempre vira UMA nota longa do começo ao fim. */
+  longVowel?: boolean;
   /** Parte de uma virada de bateria / sequência rápida de sílabas / riff ou arpejo. */
   fill?: boolean;
   fast?: boolean;

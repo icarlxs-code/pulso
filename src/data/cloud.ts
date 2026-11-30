@@ -32,7 +32,8 @@ export async function listRemoteSongs(): Promise<SongMeta[]> {
     .order('created_at', { ascending: false })
     .limit(500);
   if (error) throw error;
-  return (data as SongRow[]).map((r) => ({
+  // música excluída no app (marcada no banco quando a regra de exclusão ainda não foi criada): some para todos
+  return (data as SongRow[]).filter((r) => !(r.meta as { removida?: number } | null)?.removida).map((r) => ({
     ...(r.meta as unknown as SongMeta),
     id: r.id,
     local: {
@@ -83,4 +84,25 @@ export async function updateRemoteCharts(id: string, charts: Record<string, RawC
 /** Endereço público da análise do motor de faixas de uma música (gerada no servidor; pode não existir). */
 export function motorAnalysisUrl(id: string): string {
   return publicUrl(`${id}/analise.json`);
+}
+
+/**
+ * Exclui a música do banco de dados (para todo mundo). Primeiro tenta apagar de verdade a linha e os arquivos
+ * (precisa das regras de exclusão de supabase/schema.sql); se o banco ainda não deixa apagar, marca a música
+ * como excluída no próprio banco, e ela some da lista de todos do mesmo jeito. Lança erro se não conseguiu
+ * (sem conexão): o app guarda o pedido e tenta de novo.
+ */
+export async function deleteRemoteSong(id: string): Promise<void> {
+  const del = await sb.from('songs').delete().eq('id', id).select('id');
+  if (!del.error && del.data && del.data.length) {
+    await sb.storage.from(BUCKET).remove([`${id}/audio`, `${id}/cover.webp`, `${id}/analise.json`]).catch(() => undefined);
+    return;
+  }
+  const { data: row, error } = await sb.from('songs').select('meta').eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!row) return; // já não está no banco
+  const meta = { ...((row as { meta: Record<string, unknown> }).meta ?? {}), removida: Date.now() };
+  const upd = await sb.from('songs').update({ meta }).eq('id', id).select('id');
+  if (upd.error) throw upd.error;
+  if (!upd.data?.length) throw new Error('O banco recusou a exclusão');
 }

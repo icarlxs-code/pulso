@@ -18,6 +18,7 @@ export interface MotorEvento {
   estabilidade?: number;
   duracao?: number;
   sustentada?: boolean;
+  vogalLonga?: boolean;
   melisma?: boolean;
   silaba?: boolean;
   rapida?: boolean;
@@ -99,6 +100,7 @@ export function mergeMotor(mix: Analysis, m: MotorAnalise, opts: { stemOnly?: bo
       pitch,
       pitchEnd: e.alturaFim ?? undefined,
       held: !!e.sustentada,
+      longVowel: !!e.vogalLonga,
       fill: !!e.virada,
       fast: !!e.rapida,
       seq: e.sequencia,
@@ -114,7 +116,11 @@ export function mergeMotor(mix: Analysis, m: MotorAnalise, opts: { stemOnly?: bo
   for (const o of mix.onsets) {
     while (j0 < stem.length && stem[j0].t < o.t - 0.025) j0++;
     let best = -1;
-    for (let j = j0; j < stem.length && stem[j].t <= o.t + 0.025; j++) if (best < 0 || stem[j].strength > stem[best].strength) best = j;
+    for (let j = j0; j < stem.length && stem[j].t <= o.t + 0.025; j++) {
+      // vogal esticada vence (a bateria no mesmo instante não pode apagar a nota longa da voz)
+      const v = stem[j].longVowel ? 1 : 0, vb = best >= 0 && stem[best].longVowel ? 1 : 0;
+      if (best < 0 || v > vb || (v === vb && stem[j].strength > stem[best].strength)) best = j;
+    }
     if (best < 0) {
       onsets.push({ ...o, source: 'mix' });
       continue;
@@ -133,6 +139,7 @@ export function mergeMotor(mix: Analysis, m: MotorAnalise, opts: { stemOnly?: bo
       pitchEnd: s.pitchEnd,
       freq: s.freq ?? o.freq,
       held: s.held,
+      longVowel: s.longVowel,
       fill: s.fill,
       fast: s.fast,
       seq: s.seq,
@@ -165,7 +172,7 @@ export function mergeMotor(mix: Analysis, m: MotorAnalise, opts: { stemOnly?: bo
   for (const o of onsets) {
     const prev = dedup[dedup.length - 1];
     if (prev && prev.kind === 'vocal' && o.kind === 'vocal' && Math.abs(prev.t - o.t) < 0.003) {
-      if (o.strength > prev.strength) dedup[dedup.length - 1] = o;
+      if ((o.longVowel ? 1 : 0) > (prev.longVowel ? 1 : 0) || (!!o.longVowel === !!prev.longVowel && o.strength > prev.strength)) dedup[dedup.length - 1] = o;
       continue;
     }
     dedup.push(o);

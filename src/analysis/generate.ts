@@ -374,6 +374,19 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     return (lo >= times.length || times[lo] - t >= gap - 1e-6) && (lo === 0 || t - times[lo - 1] >= gap - 1e-6);
   };
   const blocked: [number, number][] = [];
+  // vogal esticada ("aaaaaa"): entra sempre, como nota longa do começo ao fim da vogal (o jogador segue a voz
+  // esticada); durante ela o outro polegar fica sozinho, então as outras teclas ficam espaçadas para um dedo
+  const vowelSpans: [number, number][] = [];
+  for (const o of a.onsets) {
+    if (!o.longVowel || !o.held || o.end === undefined || o.end - o.t < P.holdMinS) continue;
+    // a nota de fase manda no instante dela: vogal que começa colada nela ou que a atravessa fica de fora
+    if (o.t < start || o.t > end - 0.4 || stageTimes.some((s) => o.end! > s - clear && o.t < s + 0.18)) continue;
+    if (vowelSpans.some(([x, y]) => o.t < y + 0.1 && o.end! > x - 0.1)) continue;
+    vowelSpans.push([o.t, o.end]);
+    chosen.push(o);
+    insertSorted(o.t);
+    if (d === 'normal') blocked.push([o.t, o.end + 0.35]);
+  }
   let carry = 0;
   const bars = [...byBar.keys()].sort((p, q) => p - q);
   for (const bar of bars) {
@@ -398,7 +411,8 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
       const quiet = energyAt(c.o.t) / eRef < 0.35;
       const gap = lvl.minGap * (quiet ? 1.5 : 1);
       if (blocked.some(([x, y]) => c.o.t > x && c.o.t < y)) continue;
-      if (!gapOk(c.o.t, gap)) continue;
+      const inVowel = vowelSpans.some(([x, y]) => c.o.t > x - 0.25 && c.o.t < y + 0.1);
+      if (!gapOk(c.o.t, inVowel ? Math.max(gap, THUMB_RULES.sameThumbGap + 0.03) : gap)) continue;
       if (d === 'normal' && c.o.sustain >= P.holdMinS + 0.05) {
         if (times.some((t) => t > c.o.t && t < c.o.t + c.o.sustain + 0.35)) continue;
         blocked.push([c.o.t, c.o.t + c.o.sustain + 0.35]);
@@ -457,6 +471,7 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
   };
 
   const notes: RawNote[] = [];
+  const vowelNotes = new Set<RawNote>();
   let lastLane = 1;
   let lastPitch = 0.5;
   let lastT = -9;
@@ -489,7 +504,7 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     if (o.sustain >= P.holdMinS && o.kind !== 'hihat' && o.kind !== 'cymbal' && (measured || hash01(t, 1) < P.holdRate)) {
       holdLen = Math.min(measured ? o.end! - t : o.sustain - 0.05, measured ? 4 : 3);
       if (d === 'normal') holdLen = Math.min(holdLen, next - t - 0.35);
-      else {
+      else if (!o.longVowel) {
         // termina antes de um trecho que precise dos dois polegares seguidos
         for (let j = i + 1; j < chosen.length - 1 && chosen[j].t < t + holdLen; j++) {
           if (chosen[j + 1].t - chosen[j].t < R.sameThumbGap + 0.02) {
@@ -522,6 +537,7 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     let x1 = lane;
     if (holdLen > 0) {
       n.k = 'hold';
+      if (o.longVowel) vowelNotes.add(n);
       n.e = round6(snapBeat(t + holdLen));
       // a voz deslizou durante a nota segurada (sobe/desce 1,5 semitom ou mais): a nota longa faz a curva para
       // a pista do lado para onde a melodia foi, como o dedo acompanhando a voz
@@ -617,14 +633,16 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     },
     duration: round6(a.duration),
     refSound: round6(a.firstSound),
-    notes: repair(notes.sort((p, q) => p.b - q.b || p.l - q.l), 60 / a.bpm, P.laneGap),
+    notes: repair(notes.sort((p, q) => p.b - q.b || p.l - q.l), 60 / a.bpm, P.laneGap, vowelNotes),
   };
   // garantia final: sem erros de jogabilidade
   for (let round = 0; round < 3; round++) {
     {
       const sorted = [...raw.notes].sort((p, q) => p.b - q.b || p.l - q.l);
       const chart = parseChart({ ...raw, notes: sorted });
-      const drop = thumbRepair(chart);
+      const keep = new Set<number>();
+      sorted.forEach((n, i) => { if (vowelNotes.has(n)) keep.add(chart.notes[i].index); });
+      const drop = thumbRepair(chart, undefined, keep);
       raw.notes = sorted.filter((_, i) => !drop.has(chart.notes[i].index));
     }
     for (let pass = 0; pass < 6; pass++) {
@@ -767,12 +785,13 @@ function occupied(n: RawNote): number[] {
   return [n.l, ...(n.p?.map((q) => Math.round(q[1])) ?? [])];
 }
 
-function repair(notes: RawNote[], spb: number, laneGapS: number): RawNote[] {
+function repair(notes: RawNote[], spb: number, laneGapS: number, keep: Set<RawNote> = new Set()): RawNote[] {
   const out: RawNote[] = [];
   // na mesma pista, uma tecla nunca encosta na outra (vídeos de referência): sem teclas empilhadas
   const gap = laneGapS / spb;
   // notas de fase primeiro: nunca saem
-  const ordered = [...notes.filter((n) => n.k === 'stage'), ...notes.filter((n) => n.k !== 'stage')];
+  // depois delas, as notas longas das vogais esticadas (a voz conduz; o que bater nelas sai)
+  const ordered = [...notes.filter((n) => n.k === 'stage'), ...notes.filter((n) => keep.has(n)), ...notes.filter((n) => n.k !== 'stage' && !keep.has(n))];
   for (const n of ordered) {
     const ne = n.e ?? n.b;
     let ok = n.k === 'stage' || out.every((x) => {
