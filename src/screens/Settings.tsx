@@ -53,6 +53,14 @@ export function SettingsScreen() {
           A sincronia é automática: o jogo desconta o atraso do fone ou alto-falante e se ajusta sozinho pelos seus
           toques. A velocidade das notas é a do jogo, igual para todos.
         </p>
+        <button type="button" className="row-link" onClick={() => navigate({ name: 'database' })}>
+          <span>
+            Banco de músicas
+            <br />
+            <small className="prose">O que está no Supabase: espaço usado, excluir uma música ou todas de uma vez</small>
+          </span>
+          <Icon name="next" />
+        </button>
         <button type="button" className="row-link" onClick={() => navigate({ name: 'audit' })}>
           <span>
             Auditoria de sincronia

@@ -99,6 +99,8 @@ export class GameController {
   private clock = new RenderClock();
   private fx: PostFX | null = null;
   private failT: number | null = null;
+  /** Por que a partida parou (texto para a tela de ERROU). */
+  failReason = '';
   /** Volta da fita depois do erro (tempo da pista de `from` até `to`). */
   private rewind: { from: number; to: number; t0: number } | null = null;
   /** Registro por nota da última partida (para a auditoria): instante esperado, real e diferença. */
@@ -539,10 +541,9 @@ export class GameController {
         : this.phase === 'paused' || this.phase === 'countdown' || this.phase === 'failed' || this.phase === 'rewinding'
           ? 'paused'
           : 'playing';
-    // a imagem usa exatamente o mesmo relógio do julgamento: a tecla está no bloco no instante em que o toque
-    // vale PERFEITO (antes, a calibração automática movia só o julgamento e a tecla chegava antes da hora no
-    // aparelho do jogador: o toque "certinho" virava cedo demais)
-    const drawT = t;
+    // a imagem segue o som; o julgamento leva em conta o jeito de tocar do jogador (calibração automática):
+    // quem toca sempre um pouco adiantado tem o julgamento adiantado junto (até 60 ms)
+    const drawT = t + (this.setup.settings.visualOffsetMs ?? 0) / 1000;
     this.renderer.glFire = !!this.fx && this.fxOn;
     this.audio.spectrum(this.renderer.spectrum);
     this.renderer.draw(drawT, now, s, mode, hud, this.audio.bands(this.bands));
@@ -561,6 +562,15 @@ export class GameController {
   private handleEvents(events: GameEvent[], now: number): void {
     this.renderer.feedback(events, now);
     for (const e of events) {
+      if (e.type === 'fail') {
+        // motivo do erro, em palavras, para a tela de ERROU (e para diagnóstico)
+        const k = e.note?.kind;
+        const what = k === 'hold' ? 'a nota longa' : k === 'swipe' ? 'a seta' : 'a tecla';
+        this.failReason =
+          e.reason === 'stray' ? `Toque fora da tecla (pista ${['esquerda', 'do meio', 'direita'][e.lane]})`
+          : e.reason === 'early' ? `Toque cedo demais n${what} da pista ${['esquerda', 'do meio', 'direita'][e.lane]}`
+          : `${what[0].toUpperCase()}${what.slice(1)} da pista ${['esquerda', 'do meio', 'direita'][e.lane]} passou sem toque`;
+      }
       if (e.type === 'judge') {
         this.hitLog.push({
           id: e.note.id, part: e.part, kind: e.note.kind, judgment: e.judgment, deltaMs: e.deltaMs,

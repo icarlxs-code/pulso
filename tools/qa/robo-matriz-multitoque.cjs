@@ -40,6 +40,8 @@ const ANG = { right: 0, upRight: 45, up: 90, upLeft: 135, left: 180, downLeft: 2
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'], ...(process.env.PW_EXEC ? { executablePath: process.env.PW_EXEC } : {}) });
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
+  // o robô nunca escreve no banco de verdade (a música de teste fica só no navegador do teste)
+  await ctx.route(/supabase\.co/, (r) => r.abort());
   page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
   await page.goto('http://localhost:5180/');
   await page.waitForTimeout(2500);

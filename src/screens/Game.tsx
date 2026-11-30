@@ -274,6 +274,9 @@ export function Game({
           <div className="game__overlay game__overlay--dim">
             <div className="pause-menu" role="dialog" aria-label="Errou">
               <h2>Errou</h2>
+              {ctrlRef.current?.failReason && (
+                <p className="fail-reason" style={{ margin: 0 }}>{ctrlRef.current.failReason}</p>
+              )}
               <p className="prose" style={{ margin: 0 }}>Quer continuar daqui ou ver o resultado?</p>
               <Button block className="btn--hero" icon="restart" onClick={() => ctrlRef.current?.continueFromFail()} autoFocus>
                 Continuar de onde errou

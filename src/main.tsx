@@ -6,6 +6,13 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 
+// iPhone: o Safari ignora "user-scalable=no" e, com dois dedos na tela (um segurando uma nota longa e o outro
+// tocando), começa a reconhecer um gesto de pinça/zoom — o toque do segundo dedo pode atrasar ou se perder.
+// Os eventos de gesto do WebKit são cancelados no app inteiro (o jogo não usa zoom).
+for (const g of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(g, (e) => e.preventDefault(), { passive: false });
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

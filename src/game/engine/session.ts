@@ -84,6 +84,12 @@ interface PointerState {
   lastFlickT: number;
 }
 
+/**
+ * Folga para toque entregue atrasado pelo aparelho (s). O julgamento é sempre pelo carimbo do evento; só a
+ * decisão automática de "passou sem toque" espera este tanto a mais.
+ */
+const LATE_DELIVERY_S = 0.12;
+
 /** Distância máxima (em pistas) entre o dedo e o caminho do hold. */
 const HOLD_TOLERANCE = 1.0;
 /**
@@ -393,7 +399,8 @@ export class GameSession {
     }
     if (injected) return;
     // processa o tempo até o instante do toque (uma tecla que já passou erra antes de o toque ser julgado)
-    this.update(t);
+    // os toques chegam em ordem: o que veio antes deste já chegou (sem folga de entrega aqui)
+    this.update(t, 0);
     if (this.failed) return;
     const i = this.findCandidate(laneX, t, 'press');
     if (i < 0) {
@@ -532,7 +539,8 @@ export class GameSession {
     if (!p) return;
     // processa o tempo até o instante exato do toque antes de julgar a soltura: o resultado não depende
     // de quando o próximo quadro chega (soltar depois do fim do hold = segurou até o fim)
-    this.update(t);
+    // os toques chegam em ordem: o que veio antes deste já chegou (sem folga de entrega aqui)
+    this.update(t, 0);
     p.laneX = laneX;
     this.pointers.delete(id);
     if (p.hold >= 0) {
@@ -779,7 +787,7 @@ export class GameSession {
   // ------------------------------------------------------------------ tempo
 
   /** Avança o tempo: erros automáticos, batidas de hold, fim de holds e fim da música. */
-  update(t: number): void {
+  update(t: number, grace = LATE_DELIVERY_S): void {
     if (this.failed) return;
     const notes = this.chart.notes;
     // 1. Notas que passaram da janela sem ação.
@@ -788,7 +796,9 @@ export class GameSession {
       if (n.t > t) break;
       const st = this.states[i];
       if (st.status !== 'pending') continue;
-      if (t - n.t > this.goodWindowS(n)) {
+      // a tecla só é dada como perdida um pouco depois da janela: um toque que o aparelho entregou atrasado
+      // (o carimbo do evento é o instante real em que o dedo encostou) ainda pode chegar e valer
+      if (t - n.t > this.goodWindowS(n) + grace) {
         st.status = 'missed';
         st.judgment = 'miss';
         st.hitAt = t;

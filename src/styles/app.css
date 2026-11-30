@@ -2378,3 +2378,24 @@ input[type='range']::-moz-range-thumb {
   font-size: var(--fs-sm);
   opacity: 0.8;
 }
+.fail-reason {
+  font-weight: 600;
+  color: #ff8a9a;
+  font-size: var(--fs-sm);
+}
+
+/* banco de músicas */
+.db-summary { display: grid; gap: var(--s-3); margin-bottom: var(--s-4); }
+.db-list { list-style: none; margin: 0 0 var(--s-5); padding: 0; display: grid; gap: var(--s-2); }
+.db-row {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
+  padding: var(--s-3) var(--s-4); border-radius: var(--r-md);
+  background: linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0.03));
+  border: 1px solid rgba(255,255,255,0.08);
+  backdrop-filter: blur(12px);
+}
+.db-row.is-removed { opacity: 0.55; }
+.db-row__text { display: grid; gap: 2px; min-width: 0; }
+.db-row__text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-row__text small { font-size: var(--fs-xs, 12px); }
+.db-danger { width: 100%; color: #ff8a9a; }

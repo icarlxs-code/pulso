@@ -148,3 +148,72 @@ export async function storageCapacity(): Promise<Capacity> {
   void audioBytes;
   return { usedBytes: used, songs, avgSongBytes: avg, remaining: Math.max(0, Math.floor((STORAGE_LIMIT_BYTES - used) / avg)) };
 }
+
+// ------------------------------------------------------------------ gerenciar o banco (tela "Banco de músicas")
+
+export interface DbSong {
+  id: string;
+  title: string;
+  artist: string;
+  createdAt: number;
+  /** Bytes dos arquivos (áudio, capa, análise). */
+  bytes: number;
+  /** Marcada como excluída (antes da regra de exclusão existir). */
+  removed: boolean;
+  version: string;
+}
+
+export interface DbOverview {
+  songs: DbSong[];
+  /** Pastas de arquivos sem música no banco (sobras de exclusões antigas). */
+  orphans: { id: string; bytes: number }[];
+  usedBytes: number;
+}
+
+async function folderFiles(prefix: string): Promise<{ name: string; size: number }[]> {
+  const { data, error } = await sb.storage.from(BUCKET).list(prefix, { limit: 1000 });
+  if (error) throw error;
+  return (data ?? []).map((x) => ({ name: x.name, size: Number((x.metadata as { size?: number } | null)?.size ?? 0) }));
+}
+
+/** Tudo o que está no banco: cada música com o espaço que ocupa, e os arquivos soltos. */
+export async function dbOverview(): Promise<DbOverview> {
+  const { data, error } = await sb.from('songs').select('id, meta, charts, created_at').order('created_at', { ascending: false }).limit(1000);
+  if (error) throw error;
+  const rows = (data ?? []) as { id: string; meta: Record<string, unknown>; charts: Record<string, { version?: string }>; created_at: number }[];
+  const folders = (await folderFiles('')).map((f) => f.name);
+  const sizes = new Map<string, number>();
+  for (let i = 0; i < folders.length; i += 6) {
+    const part = await Promise.all(folders.slice(i, i + 6).map(async (f) => [f, (await folderFiles(f).catch(() => [])).reduce((s, x) => s + x.size, 0)] as const));
+    for (const [f, b] of part) sizes.set(f, b);
+  }
+  const ids = new Set(rows.map((r) => r.id));
+  const songs: DbSong[] = rows.map((r) => ({
+    id: r.id,
+    title: String(r.meta?.title ?? r.id),
+    artist: String(r.meta?.artist ?? ''),
+    createdAt: r.created_at,
+    bytes: sizes.get(r.id) ?? 0,
+    removed: !!r.meta?.removida,
+    version: Object.values(r.charts ?? {})[0]?.version ?? '',
+  }));
+  const orphans = [...sizes].filter(([f]) => !ids.has(f)).map(([id, bytes]) => ({ id, bytes }));
+  return { songs, orphans, usedBytes: [...sizes.values()].reduce((s, b) => s + b, 0) };
+}
+
+/** Apaga todos os arquivos de uma pasta (música) do armazenamento. */
+export async function deleteSongFiles(id: string): Promise<void> {
+  const files = await folderFiles(id);
+  if (!files.length) return;
+  const { error } = await sb.storage.from(BUCKET).remove(files.map((f) => `${id}/${f.name}`));
+  if (error) throw error;
+}
+
+/** Exclui de verdade: a linha do banco e os arquivos. Lança erro se o banco recusar. */
+export async function hardDeleteSong(id: string): Promise<void> {
+  const del = await sb.from('songs').delete().eq('id', id).select('id');
+  if (del.error) throw del.error;
+  const still = await sb.from('songs').select('id').eq('id', id).maybeSingle();
+  if (still.data) throw new Error('O banco não permitiu excluir (falta a regra de exclusão no Supabase).');
+  await deleteSongFiles(id);
+}

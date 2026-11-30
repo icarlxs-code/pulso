@@ -59,6 +59,8 @@ const lv = (share: number, density: number, minGap: number, divs: number[], swip
 
 /** Escala global das frações (ajuste fino nas medições contra a referência). */
 export const DENSIDADE = { escala: 1 };
+/** Extremo: ataques mais fracos também contam como eventos da música (mais teclas, ainda nos ataques reais). */
+export const EXTREMO = { piso: 0.15 };
 
 // Densidades: Extremo dos vídeos = 4 a 7 teclas/s (média 5,5 no Du Hast); Difícil e Normal em degraus abaixo.
 export const PROFILES: Record<Difficulty, Profile> = {
@@ -398,7 +400,7 @@ export function generateChart(a: Analysis, d: Difficulty, songId: string): RawCh
     // eventos musicais reais do compasso: ataques claros na grade da fase (ou sílabas da voz quando ela
     // conduz), contados uma vez por instante (70 ms)
     const evTimes = list
-      .filter((c) => c.allowed && c.o.strength >= 0.15)
+      .filter((c) => c.allowed && c.o.strength >= (d === 'extreme' ? EXTREMO.piso : 0.15))
       .map((c) => c.o.t)
       .sort((x, y) => x - y)
       .filter((t, k, arr) => k === 0 || t - arr[k - 1] >= 0.07);
